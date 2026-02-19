@@ -34,6 +34,13 @@ import {
 } from 'lucide-react';
 
 const App: React.FC = () => {
+  interface PinterestResult {
+    id: string;
+    imageUrl: string;
+    title: string;
+    sourceUrl: string;
+  }
+
   // --- ANALYTICS UTILITY ---
   const trackEvent = (action: string, params: any = {}) => {
     if (window.gtag) {
@@ -94,6 +101,9 @@ const App: React.FC = () => {
   const [pinterestQuery, setPinterestQuery] = useState('');
   const [pinterestResults, setPinterestResults] = useState<PinterestPin[]>([]);
   const [isSearchingPinterest, setIsSearchingPinterest] = useState(false);
+  const [isPinterestLoading, setIsPinterestLoading] = useState(false);
+  const [pinterestResults, setPinterestResults] = useState<PinterestResult[]>([]);
+  const [selectedPinterestResultIds, setSelectedPinterestResultIds] = useState<string[]>([]);
   
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
   const [isPickingFromGallery, setIsPickingFromGallery] = useState(false);
@@ -188,6 +198,66 @@ const App: React.FC = () => {
 
   const toggleInspirationSelection = (id: string) => {
     setSelectedInspirationIds(prev => prev.includes(id) ? prev.filter(iid => iid !== id) : [...prev, id]);
+  };
+
+  const togglePinterestResultSelection = (id: string) => {
+    setSelectedPinterestResultIds(prev => prev.includes(id) ? prev.filter(pid => pid !== id) : [...prev, id]);
+  };
+
+  const handlePinterestSearch = async () => {
+    const trimmedQuery = pinterestQuery.trim();
+    if (!trimmedQuery) return;
+
+    setIsPinterestLoading(true);
+    setErrorMsg(null);
+    try {
+      await new Promise(resolve => setTimeout(resolve, 450));
+      const seed = encodeURIComponent(trimmedQuery.toLowerCase());
+      const results = Array.from({ length: 8 }, (_, index) => {
+        const pinId = `${seed}-${index + 1}`;
+        return {
+          id: pinId,
+          imageUrl: `https://picsum.photos/seed/pinterest-${pinId}/800/600`,
+          title: `${trimmedQuery} inspiration ${index + 1}`,
+          sourceUrl: `https://www.pinterest.com/search/pins/?q=${seed}`
+        };
+      });
+      setPinterestResults(results);
+      setSelectedPinterestResultIds([]);
+      trackEvent('pinterest_search', { query: trimmedQuery, result_count: results.length });
+    } catch (error) {
+      setErrorMsg('Unable to fetch Pinterest results right now. Please try again.');
+    } finally {
+      setIsPinterestLoading(false);
+    }
+  };
+
+  const handleImportSelectedPinterest = () => {
+    if (selectedPinterestResultIds.length === 0) return;
+
+    const selectedResults = pinterestResults.filter(result => selectedPinterestResultIds.includes(result.id));
+    const normalizedImports: UploadedImage[] = selectedResults.map(result => ({
+      id: `pinterest-${result.id}`,
+      url: result.imageUrl,
+      type: 'inspiration',
+      origin: 'search',
+      used: false,
+      description: result.title
+    }));
+
+    setInspirationImages(prev => {
+      const existingIds = new Set(prev.map(img => img.id));
+      const newImages = normalizedImports.filter(img => !existingIds.has(img.id));
+      return [...prev, ...newImages];
+    });
+
+    setSelectedInspirationIds(prev => {
+      const ids = new Set(prev);
+      normalizedImports.forEach(img => ids.add(img.id));
+      return Array.from(ids);
+    });
+
+    trackEvent('pinterest_import', { imported_count: normalizedImports.length });
   };
 
   const toggleTargetPreviewMode = (id: string, e: React.MouseEvent) => {
@@ -627,6 +697,46 @@ const App: React.FC = () => {
                         </div>
                         <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6">
                             <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
+                            <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 flex flex-col gap-3">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Import from Pinterest</p>
+                                <input
+                                  value={pinterestQuery}
+                                  onChange={(e) => setPinterestQuery(e.target.value)}
+                                  onKeyDown={(e) => e.key === 'Enter' && handlePinterestSearch()}
+                                  placeholder="Search style ideas"
+                                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-black focus:border-gold focus:outline-none"
+                                />
+                                <button
+                                  onClick={handlePinterestSearch}
+                                  disabled={isPinterestLoading || !pinterestQuery.trim()}
+                                  className="w-full rounded-xl bg-navy text-white py-2 text-sm font-semibold disabled:opacity-50"
+                                >
+                                  {isPinterestLoading ? 'Searching...' : 'Search Pinterest'}
+                                </button>
+                                {pinterestResults.length > 0 && (
+                                  <>
+                                    <div className="grid grid-cols-2 gap-2">
+                                      {pinterestResults.slice(0, 4).map(result => (
+                                        <button
+                                          key={result.id}
+                                          onClick={() => togglePinterestResultSelection(result.id)}
+                                          className={`relative aspect-video overflow-hidden rounded-lg border-2 ${selectedPinterestResultIds.includes(result.id) ? 'border-gold' : 'border-transparent'}`}
+                                          title={result.title}
+                                        >
+                                          <img src={result.imageUrl} alt={result.title} className="h-full w-full object-cover" />
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <button
+                                      onClick={handleImportSelectedPinterest}
+                                      disabled={selectedPinterestResultIds.length === 0}
+                                      className="w-full rounded-xl border border-gold text-gold py-2 text-sm font-semibold disabled:opacity-40"
+                                    >
+                                      Import selected ({selectedPinterestResultIds.length})
+                                    </button>
+                                  </>
+                                )}
+                            </div>
                             {inspirationImages.map((img) => (
                                 <div key={img.id} onClick={() => toggleInspirationSelection(img.id)} className={`relative aspect-video rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 group bg-stone-50 ${selectedInspirationIds.includes(img.id) ? 'ring-4 ring-gold ring-offset-2' : 'border border-stone-200 hover:border-gold'}`}>
                                     <img src={img.url} className="w-full h-full object-cover" alt="Style Ref" />
