@@ -3,6 +3,11 @@ import { UploadedImage, GeneratedImage, AppStep, LoadingState } from './types';
 import { Button } from './components/Button';
 import { UploadZone } from './components/UploadZone';
 import { generateRoomDesign } from './services/geminiService';
+import {
+  searchPinterestPins,
+  translatePinterestError,
+  type PinterestPin,
+} from './services/pinterestService';
 import { 
   Home, 
   Armchair, 
@@ -94,6 +99,8 @@ const App: React.FC = () => {
   const [inspirationImages, setInspirationImages] = useState<UploadedImage[]>([]);
   const [selectedInspirationIds, setSelectedInspirationIds] = useState<string[]>([]);
   const [pinterestQuery, setPinterestQuery] = useState('');
+  const [pinterestResults, setPinterestResults] = useState<PinterestPin[]>([]);
+  const [isSearchingPinterest, setIsSearchingPinterest] = useState(false);
   const [isPinterestLoading, setIsPinterestLoading] = useState(false);
   const [pinterestResults, setPinterestResults] = useState<PinterestResult[]>([]);
   const [selectedPinterestResultIds, setSelectedPinterestResultIds] = useState<string[]>([]);
@@ -278,6 +285,48 @@ const App: React.FC = () => {
 
   const handleImageError = (id: string) => {
     setTargetImages(prev => prev.map(img => img.id === id ? { ...img, error: true } : img));
+  };
+
+  const handlePinterestSearch = async () => {
+    if (!pinterestQuery.trim()) {
+      setErrorMsg('Please enter a Pinterest search term.');
+      return;
+    }
+
+    setIsSearchingPinterest(true);
+    setLoadingState('searching');
+    setErrorMsg(null);
+
+    try {
+      const pins = await searchPinterestPins(pinterestQuery);
+      setPinterestResults(pins);
+
+      if (pins.length === 0) {
+        setErrorMsg('No Pinterest results found. Try another search term.');
+      }
+    } catch (error) {
+      setErrorMsg(translatePinterestError(error));
+      setPinterestResults([]);
+    } finally {
+      setIsSearchingPinterest(false);
+      setLoadingState('idle');
+    }
+  };
+
+  const handleAddPinterestInspiration = (pin: PinterestPin) => {
+    if (inspirationImages.some((img) => img.url === pin.imageUrl)) return;
+
+    const newInspiration: UploadedImage = {
+      id: pin.id,
+      url: pin.imageUrl,
+      type: 'inspiration',
+      origin: 'search',
+      description: pin.description || pin.title,
+      used: false,
+    };
+
+    setInspirationImages((prev) => [...prev, newInspiration]);
+    setSelectedInspirationIds((prev) => [...prev, newInspiration.id]);
   };
 
   const removeImage = (id: string, type: 'source' | 'target' | 'inspiration') => {
@@ -605,7 +654,47 @@ const App: React.FC = () => {
                         <h2 className="text-lg sm:text-xl font-bold text-navy">Style Refs <span className="text-stone-400 font-normal text-xs sm:text-sm ml-2">(Optional)</span></h2>
                     </div>
                     <div className="p-6 sm:p-10 flex flex-col items-center">
-                        <p className="text-stone-500 mb-8 text-sm text-left w-full">Upload images with a vibe or color palette you love.</p>
+                        <p className="text-stone-500 mb-8 text-sm text-left w-full">Upload images with a vibe or color palette you love, or search Pinterest for inspiration.</p>
+                        <div className="w-full mb-6">
+                            <div className="flex flex-col sm:flex-row gap-3">
+                                <input
+                                    value={pinterestQuery}
+                                    onChange={(e) => setPinterestQuery(e.target.value)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') handlePinterestSearch(); }}
+                                    placeholder="Search Pinterest styles (e.g. Japandi living room)"
+                                    className="flex-1 px-4 py-3 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-navy/10 focus:border-navy"
+                                />
+                                <Button
+                                    onClick={handlePinterestSearch}
+                                    disabled={isSearchingPinterest}
+                                    isLoading={isSearchingPinterest}
+                                    loadingText="Searching..."
+                                    className="whitespace-nowrap px-6"
+                                >
+                                    Search Pinterest
+                                </Button>
+                            </div>
+
+                            {pinterestResults.length > 0 && (
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 p-3 bg-stone-50 rounded-xl border border-stone-200">
+                                    {pinterestResults.map((pin) => {
+                                      const isAdded = inspirationImages.some((img) => img.url === pin.imageUrl);
+                                      return (
+                                        <div key={pin.id} className="relative rounded-xl overflow-hidden border border-stone-200 bg-white group">
+                                          <img src={pin.imageUrl} alt={pin.title} className="w-full aspect-video object-cover" />
+                                          <button
+                                            onClick={() => handleAddPinterestInspiration(pin)}
+                                            disabled={isAdded}
+                                            className={`absolute bottom-2 right-2 px-2 py-1 text-xs rounded-lg font-semibold shadow ${isAdded ? 'bg-stone-200 text-stone-600 cursor-default' : 'bg-navy text-white hover:bg-black'}`}
+                                          >
+                                            {isAdded ? 'Added' : 'Add'}
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                </div>
+                            )}
+                        </div>
                         <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6">
                             <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
                             <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 flex flex-col gap-3">
