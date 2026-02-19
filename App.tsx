@@ -7,6 +7,14 @@ import {
   searchPinterestPins,
   translatePinterestError,
   type PinterestPin,
+  type PinterestBoard,
+  type PinterestBoardPin,
+  isPinterestConnected,
+  startPinterestOAuth,
+  setPinterestToken,
+  clearPinterestToken,
+  fetchUserBoards,
+  fetchBoardPins,
 } from './services/pinterestService';
 import { 
   Home, 
@@ -95,6 +103,14 @@ const App: React.FC = () => {
   const [pinterestResults, setPinterestResults] = useState<PinterestPin[]>([]);
   const [isSearchingPinterest, setIsSearchingPinterest] = useState(false);
   const [selectedPinterestResultIds, setSelectedPinterestResultIds] = useState<string[]>([]);
+  const [pinterestConnected, setPinterestConnected] = useState(() => isPinterestConnected());
+  const [pinterestBoards, setPinterestBoards] = useState<PinterestBoard[]>([]);
+  const [pinterestBoardPins, setPinterestBoardPins] = useState<PinterestBoardPin[]>([]);
+  const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
+  const [selectedBoardName, setSelectedBoardName] = useState<string>('');
+  const [isLoadingBoards, setIsLoadingBoards] = useState(false);
+  const [isLoadingPins, setIsLoadingPins] = useState(false);
+  const PINTEREST_APP_ID = '1507878';
   
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
   const [isPickingFromGallery, setIsPickingFromGallery] = useState(false);
@@ -221,6 +237,80 @@ const App: React.FC = () => {
     });
 
     trackEvent('pinterest_import', { imported_count: normalizedImports.length });
+  };
+
+  const handleConnectPinterest = async () => {
+    try {
+      setErrorMsg(null);
+      const result = await startPinterestOAuth(PINTEREST_APP_ID);
+      setPinterestToken(result.access_token, result.expires_in);
+      setPinterestConnected(true);
+      setIsLoadingBoards(true);
+      try {
+        const boardsData = await fetchUserBoards();
+        setPinterestBoards(boardsData.items);
+      } catch (e: any) { setErrorMsg(e.message); }
+      finally { setIsLoadingBoards(false); }
+      trackEvent('pinterest_oauth_connect');
+    } catch (e: any) { setErrorMsg(e.message || 'Failed to connect to Pinterest.'); }
+  };
+
+  const handleDisconnectPinterest = () => {
+    clearPinterestToken();
+    setPinterestConnected(false);
+    setPinterestBoards([]);
+    setPinterestBoardPins([]);
+    setSelectedBoardId(null);
+    setSelectedBoardName('');
+    trackEvent('pinterest_oauth_disconnect');
+  };
+
+  const handleLoadBoards = async () => {
+    setIsLoadingBoards(true);
+    setErrorMsg(null);
+    try {
+      const boardsData = await fetchUserBoards();
+      setPinterestBoards(boardsData.items);
+    } catch (e: any) {
+      if (e.message.includes('expired') || e.message.includes('reconnect')) setPinterestConnected(false);
+      setErrorMsg(e.message);
+    } finally { setIsLoadingBoards(false); }
+  };
+
+  const handleSelectBoard = async (boardId: string, boardName: string) => {
+    setSelectedBoardId(boardId);
+    setSelectedBoardName(boardName);
+    setIsLoadingPins(true);
+    setPinterestBoardPins([]);
+    setErrorMsg(null);
+    try {
+      const pinsData = await fetchBoardPins(boardId);
+      setPinterestBoardPins(pinsData.items);
+    } catch (e: any) {
+      if (e.message.includes('expired') || e.message.includes('reconnect')) setPinterestConnected(false);
+      setErrorMsg(e.message);
+    } finally { setIsLoadingPins(false); }
+  };
+
+  const handleBackToBoards = () => {
+    setSelectedBoardId(null);
+    setSelectedBoardName('');
+    setPinterestBoardPins([]);
+  };
+
+  const handleAddBoardPin = (pin: PinterestBoardPin) => {
+    if (inspirationImages.some((img) => img.url === pin.imageUrl)) return;
+    const newInspiration: UploadedImage = {
+      id: `board-pin-${pin.id}`,
+      url: pin.imageUrl,
+      type: 'inspiration',
+      origin: 'search',
+      description: pin.description || pin.title,
+      used: false,
+    };
+    setInspirationImages((prev) => [...prev, newInspiration]);
+    setSelectedInspirationIds((prev) => [...prev, newInspiration.id]);
+    trackEvent('pinterest_board_pin_add');
   };
 
   const toggleTargetPreviewMode = (id: string, e: React.MouseEvent) => {
@@ -614,100 +704,84 @@ const App: React.FC = () => {
                 {/* Step 2 */}
                 <section className="w-full bg-white rounded-3xl shadow-sm border border-stone-200 overflow-hidden">
                     <div className="p-6 border-b border-stone-100 flex items-center">
-                        <StepNumber num={2} />
-                        <h2 className="text-lg sm:text-xl font-bold text-navy">Style Refs <span className="text-stone-400 font-normal text-xs sm:text-sm ml-2">(Optional)</span></h2>
+                      <StepNumber num={2} />
+                      <h2 className="text-lg sm:text-xl font-bold text-navy">Style Refs <span className="text-stone-400 font-normal text-xs sm:text-sm ml-2">(Optional)</span></h2>
                     </div>
                     <div className="p-6 sm:p-10 flex flex-col items-center">
-                        <p className="text-stone-500 mb-8 text-sm text-left w-full">Upload images with a vibe or color palette you love, or search Pinterest for inspiration.</p>
-                        <div className="w-full mb-6">
-                            <div className="flex flex-col sm:flex-row gap-3">
-                                <input
-                                    value={pinterestQuery}
-                                    onChange={(e) => setPinterestQuery(e.target.value)}
-                                    onKeyDown={(e) => { if (e.key === 'Enter') handlePinterestSearch(); }}
-                                    placeholder="Search Pinterest styles (e.g. Japandi living room)"
-                                    className="flex-1 px-4 py-3 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-navy/10 focus:border-navy"
-                                />
-                                <Button
-                                    onClick={handlePinterestSearch}
-                                    disabled={isSearchingPinterest}
-                                    isLoading={isSearchingPinterest}
-                                    loadingText="Searching..."
-                                    className="whitespace-nowrap px-6"
-                                >
-                                    Search Pinterest
-                                </Button>
+                      <p className="text-stone-500 mb-8 text-sm text-left w-full">Upload style images or connect your Pinterest account to browse your boards and pins.</p>
+                      <div className="w-full mb-6">
+                        {!pinterestConnected ? (
+                          <button onClick={handleConnectPinterest} className="w-full flex items-center justify-center gap-3 py-4 px-6 bg-[#E60023] hover:bg-[#C5001A] text-white rounded-2xl font-semibold text-sm transition-all shadow-md hover:shadow-lg">
+                            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12c0 5.084 3.163 9.426 7.627 11.174-.105-.949-.2-2.405.042-3.441.218-.937 1.407-5.965 1.407-5.965s-.359-.719-.359-1.782c0-1.668.967-2.914 2.171-2.914 1.023 0 1.518.769 1.518 1.69 0 1.029-.655 2.568-.994 3.995-.283 1.194.599 2.169 1.777 2.169 2.133 0 3.772-2.249 3.772-5.495 0-2.873-2.064-4.882-5.012-4.882-3.414 0-5.418 2.561-5.418 5.207 0 1.031.397 2.138.893 2.738a.36.36 0 01.083.345l-.333 1.36c-.053.22-.174.267-.402.161-1.499-.698-2.436-2.889-2.436-4.649 0-3.785 2.75-7.262 7.929-7.262 4.163 0 7.398 2.967 7.398 6.931 0 4.136-2.607 7.464-6.227 7.464-1.216 0-2.359-.631-2.75-1.378l-.748 2.853c-.271 1.043-1.002 2.35-1.492 3.146C9.57 23.812 10.763 24 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0z"/></svg>
+                            Connect Pinterest Account
+                          </button>
+                        ) : (
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-2xl px-5 py-3">
+                              <div className="flex items-center gap-2 text-green-700 text-sm font-semibold"><CheckCircle size={16} /> Pinterest Connected</div>
+                              <button onClick={handleDisconnectPinterest} className="text-xs text-stone-400 hover:text-red-500 font-medium">Disconnect</button>
                             </div>
-
-                            {pinterestResults.length > 0 && (
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 p-3 bg-stone-50 rounded-xl border border-stone-200">
-                                    {pinterestResults.map((pin) => {
+                            {!selectedBoardId ? (
+                              <div>
+                                <div className="flex items-center justify-between mb-3">
+                                  <p className="text-sm font-semibold text-navy">Your Boards</p>
+                                  <button onClick={handleLoadBoards} disabled={isLoadingBoards} className="text-xs text-navy hover:underline font-medium">{isLoadingBoards ? 'Loading...' : 'Refresh'}</button>
+                                </div>
+                                {isLoadingBoards ? (
+                                  <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
+                                ) : pinterestBoards.length === 0 ? (
+                                  <div className="text-center py-8 bg-stone-50 rounded-xl border border-stone-200">
+                                    <p className="text-stone-400 text-sm mb-3">No boards loaded yet.</p>
+                                    <button onClick={handleLoadBoards} className="text-sm text-navy font-semibold hover:underline">Load My Boards</button>
+                                  </div>
+                                ) : (
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-80 overflow-y-auto p-1">
+                                    {pinterestBoards.map((board) => (
+                                      <button key={board.id} onClick={() => handleSelectBoard(board.id, board.name)} className="flex flex-col items-start p-3 bg-stone-50 hover:bg-stone-100 border border-stone-200 hover:border-navy rounded-xl text-left transition-all group">
+                                        <span className="text-sm font-semibold text-navy group-hover:text-black truncate w-full">{board.name}</span>
+                                        <span className="text-[10px] text-stone-400 mt-1">{board.pin_count} pins</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="flex items-center gap-2 mb-3">
+                                  <button onClick={handleBackToBoards} className="text-navy hover:text-black p-1"><ChevronLeft size={18} /></button>
+                                  <p className="text-sm font-semibold text-navy">{selectedBoardName}</p>
+                                </div>
+                                {isLoadingPins ? (
+                                  <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
+                                ) : pinterestBoardPins.length === 0 ? (
+                                  <p className="text-center py-8 text-stone-400 text-sm">No pins found in this board.</p>
+                                ) : (
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-80 overflow-y-auto p-1">
+                                    {pinterestBoardPins.map((pin) => {
                                       const isAdded = inspirationImages.some((img) => img.url === pin.imageUrl);
                                       return (
                                         <div key={pin.id} className="relative rounded-xl overflow-hidden border border-stone-200 bg-white group">
-                                          <img src={pin.imageUrl} alt={pin.title} className="w-full aspect-video object-cover" />
-                                          <button
-                                            onClick={() => handleAddPinterestInspiration(pin)}
-                                            disabled={isAdded}
-                                            className={`absolute bottom-2 right-2 px-2 py-1 text-xs rounded-lg font-semibold shadow ${isAdded ? 'bg-stone-200 text-stone-600 cursor-default' : 'bg-navy text-white hover:bg-black'}`}
-                                          >
-                                            {isAdded ? 'Added' : 'Add'}
-                                          </button>
+                                          <img src={pin.imageUrl} alt={pin.title} className="w-full aspect-square object-cover" />
+                                          <button onClick={() => handleAddBoardPin(pin)} disabled={isAdded} className={`absolute bottom-2 right-2 px-2 py-1 text-xs rounded-lg font-semibold shadow ${isAdded ? 'bg-stone-200 text-stone-600 cursor-default' : 'bg-navy text-white hover:bg-black'}`}>{isAdded ? 'Added' : 'Add'}</button>
                                         </div>
                                       );
                                     })}
-                                </div>
-                            )}
-                        </div>
-                        <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6">
-                            <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
-                            <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 flex flex-col gap-3">
-                                <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Import from Pinterest</p>
-                                <input
-                                  value={pinterestQuery}
-                                  onChange={(e) => setPinterestQuery(e.target.value)}
-                                  onKeyDown={(e) => e.key === 'Enter' && handlePinterestSearch()}
-                                  placeholder="Search style ideas"
-                                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-black focus:border-gold focus:outline-none"
-                                />
-                                <button
-                                  onClick={handlePinterestSearch}
-                                  disabled={isSearchingPinterest || !pinterestQuery.trim()}
-                                  className="w-full rounded-xl bg-navy text-white py-2 text-sm font-semibold disabled:opacity-50"
-                                >
-                                  {isSearchingPinterest ? 'Searching...' : 'Search Pinterest'}
-                                </button>
-                                {pinterestResults.length > 0 && (
-                                  <>
-                                    <div className="grid grid-cols-2 gap-2">
-                                      {pinterestResults.slice(0, 4).map(result => (
-                                        <button
-                                          key={result.id}
-                                          onClick={() => togglePinterestResultSelection(result.id)}
-                                          className={`relative aspect-video overflow-hidden rounded-lg border-2 ${selectedPinterestResultIds.includes(result.id) ? 'border-gold' : 'border-transparent'}`}
-                                          title={result.title}
-                                        >
-                                          <img src={result.imageUrl} alt={result.title} className="h-full w-full object-cover" />
-                                        </button>
-                                      ))}
-                                    </div>
-                                    <button
-                                      onClick={handleImportSelectedPinterest}
-                                      disabled={selectedPinterestResultIds.length === 0}
-                                      className="w-full rounded-xl border border-gold text-gold py-2 text-sm font-semibold disabled:opacity-40"
-                                    >
-                                      Import selected ({selectedPinterestResultIds.length})
-                                    </button>
-                                  </>
+                                  </div>
                                 )}
-                            </div>
-                            {inspirationImages.map((img) => (
-                                <div key={img.id} onClick={() => toggleInspirationSelection(img.id)} className={`relative aspect-video rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 group bg-stone-50 ${selectedInspirationIds.includes(img.id) ? 'ring-4 ring-gold ring-offset-2' : 'border border-stone-200 hover:border-gold'}`}>
-                                    <img src={img.url} className="w-full h-full object-cover" alt="Style Ref" />
-                                    <button onClick={(e) => { e.stopPropagation(); removeImage(img.id, 'inspiration'); }} className="absolute top-2 right-2 bg-white/90 p-1.5 rounded-full text-stone-600 hover:text-red-600 shadow-sm opacity-100 z-10"><X size={14} /></button>
-                                </div>
-                            ))}
-                        </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6">
+                        <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
+                        {inspirationImages.map((img) => (
+                          <div key={img.id} onClick={() => toggleInspirationSelection(img.id)} className={`relative aspect-video rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 group bg-stone-50 ${selectedInspirationIds.includes(img.id) ? 'ring-4 ring-gold ring-offset-2' : 'border border-stone-200 hover:border-gold'}`}>
+                            <img src={img.url} className="w-full h-full object-cover" alt="Style Ref" />
+                            <button onClick={(e) => { e.stopPropagation(); removeImage(img.id, 'inspiration'); }} className="absolute top-2 right-2 bg-white/90 p-1.5 rounded-full text-stone-600 hover:text-red-600 shadow-sm opacity-100 z-10"><X size={14} /></button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                 </section>
 
