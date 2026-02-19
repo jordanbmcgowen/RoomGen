@@ -34,13 +34,6 @@ import {
 } from 'lucide-react';
 
 const App: React.FC = () => {
-  interface PinterestResult {
-    id: string;
-    imageUrl: string;
-    title: string;
-    sourceUrl: string;
-  }
-
   // --- ANALYTICS UTILITY ---
   const trackEvent = (action: string, params: any = {}) => {
     if (window.gtag) {
@@ -101,8 +94,6 @@ const App: React.FC = () => {
   const [pinterestQuery, setPinterestQuery] = useState('');
   const [pinterestResults, setPinterestResults] = useState<PinterestPin[]>([]);
   const [isSearchingPinterest, setIsSearchingPinterest] = useState(false);
-  const [isPinterestLoading, setIsPinterestLoading] = useState(false);
-  const [pinterestResults, setPinterestResults] = useState<PinterestResult[]>([]);
   const [selectedPinterestResultIds, setSelectedPinterestResultIds] = useState<string[]>([]);
   
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
@@ -204,34 +195,6 @@ const App: React.FC = () => {
     setSelectedPinterestResultIds(prev => prev.includes(id) ? prev.filter(pid => pid !== id) : [...prev, id]);
   };
 
-  const handlePinterestSearch = async () => {
-    const trimmedQuery = pinterestQuery.trim();
-    if (!trimmedQuery) return;
-
-    setIsPinterestLoading(true);
-    setErrorMsg(null);
-    try {
-      await new Promise(resolve => setTimeout(resolve, 450));
-      const seed = encodeURIComponent(trimmedQuery.toLowerCase());
-      const results = Array.from({ length: 8 }, (_, index) => {
-        const pinId = `${seed}-${index + 1}`;
-        return {
-          id: pinId,
-          imageUrl: `https://picsum.photos/seed/pinterest-${pinId}/800/600`,
-          title: `${trimmedQuery} inspiration ${index + 1}`,
-          sourceUrl: `https://www.pinterest.com/search/pins/?q=${seed}`
-        };
-      });
-      setPinterestResults(results);
-      setSelectedPinterestResultIds([]);
-      trackEvent('pinterest_search', { query: trimmedQuery, result_count: results.length });
-    } catch (error) {
-      setErrorMsg('Unable to fetch Pinterest results right now. Please try again.');
-    } finally {
-      setIsPinterestLoading(false);
-    }
-  };
-
   const handleImportSelectedPinterest = () => {
     if (selectedPinterestResultIds.length === 0) return;
 
@@ -300,6 +263,7 @@ const App: React.FC = () => {
     try {
       const pins = await searchPinterestPins(pinterestQuery);
       setPinterestResults(pins);
+      setSelectedPinterestResultIds([]);
 
       if (pins.length === 0) {
         setErrorMsg('No Pinterest results found. Try another search term.');
@@ -708,10 +672,10 @@ const App: React.FC = () => {
                                 />
                                 <button
                                   onClick={handlePinterestSearch}
-                                  disabled={isPinterestLoading || !pinterestQuery.trim()}
+                                  disabled={isSearchingPinterest || !pinterestQuery.trim()}
                                   className="w-full rounded-xl bg-navy text-white py-2 text-sm font-semibold disabled:opacity-50"
                                 >
-                                  {isPinterestLoading ? 'Searching...' : 'Search Pinterest'}
+                                  {isSearchingPinterest ? 'Searching...' : 'Search Pinterest'}
                                 </button>
                                 {pinterestResults.length > 0 && (
                                   <>
