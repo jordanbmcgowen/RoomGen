@@ -60,41 +60,65 @@ export const startPinterestOAuth = (appId: string): Promise<{ access_token: stri
           const state = Math.random().toString(36).substring(2, 15);
           const authUrl = `https://www.pinterest.com/oauth/?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scope}&state=${state}`;
 
-                           const popup = window.open(authUrl, 'pinterest_auth', 'width=600,height=700,scrollbars=yes');
+          const popup = window.open(authUrl, 'pinterest_auth', 'width=600,height=700,scrollbars=yes');
           if (!popup) {
                   reject(new Error('Popup blocked. Please allow popups for this site.'));
                   return;
           }
 
-                           const handleMessage = (event: MessageEvent) => {
-                                   if (event.origin !== window.location.origin) return;
-                                   try {
-                                             const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-                                             if (data.success && data.access_token) {
-                                                         window.removeEventListener('message', handleMessage);
-                                                         resolve({ access_token: data.access_token, expires_in: data.expires_in || 2592000 });
-                                             } else if (data.success === false) {
-                                                         window.removeEventListener('message', handleMessage);
-                                                         reject(new Error(data.error || 'Pinterest authorization failed.'));
-                                             }
-                                   } catch {}
-                           };
+          let isSettled = false;
+          let popupClosedAt: number | null = null;
 
-                           window.addEventListener('message', handleMessage);
+          const cleanup = () => {
+                  clearInterval(checkClosed);
+                  window.removeEventListener('message', handleMessage);
+          };
 
-                           // Fallback: check if popup closed without message
-                           const checkClosed = setInterval(() => {
-                                   if (popup.closed) {
-                                             clearInterval(checkClosed);
-                                             window.removeEventListener('message', handleMessage);
-                                             // Give a moment for message to arrive before rejecting
-                                     setTimeout(() => {
-                                                 if (!getPinterestToken()) {
-                                                               reject(new Error('Pinterest authorization window was closed.'));
-                                                 }
-                                     }, 500);
-                                   }
-                           }, 500);
+          const settleResolve = (token: string, expiresIn?: number) => {
+                  if (isSettled) return;
+                  isSettled = true;
+                  cleanup();
+                  resolve({ access_token: token, expires_in: expiresIn || 2592000 });
+          };
+
+          const settleReject = (message: string) => {
+                  if (isSettled) return;
+                  isSettled = true;
+                  cleanup();
+                  reject(new Error(message));
+          };
+
+          const handleMessage = (event: MessageEvent) => {
+                  if (event.origin !== window.location.origin) return;
+                  try {
+                            const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                            if (data.success && data.access_token) {
+                                      settleResolve(data.access_token, data.expires_in);
+                            } else if (data.success === false) {
+                                      settleReject(data.error || 'Pinterest authorization failed.');
+                            }
+                  } catch {}
+          };
+
+          window.addEventListener('message', handleMessage);
+
+          // Fallback: if popup closes, allow a short grace period for the postMessage to arrive.
+          const checkClosed = setInterval(() => {
+                  if (isSettled) return;
+                  if (!popup.closed) {
+                            popupClosedAt = null;
+                            return;
+                  }
+
+                  if (popupClosedAt === null) {
+                            popupClosedAt = Date.now();
+                            return;
+                  }
+
+                  if (Date.now() - popupClosedAt > 1200) {
+                            settleReject('Pinterest authorization window was closed.');
+                  }
+          }, 250);
     });
 };
 
