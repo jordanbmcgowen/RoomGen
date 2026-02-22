@@ -110,7 +110,7 @@ const App: React.FC = () => {
   const [selectedBoardName, setSelectedBoardName] = useState<string>('');
   const [isLoadingBoards, setIsLoadingBoards] = useState(false);
   const [isLoadingPins, setIsLoadingPins] = useState(false);
-  const PINTEREST_APP_ID = '1507878';
+  const PINTEREST_APP_ID = '1547505';
   
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
   const [isPickingFromGallery, setIsPickingFromGallery] = useState(false);
