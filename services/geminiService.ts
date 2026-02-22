@@ -13,8 +13,12 @@ const getClient = () => {
 // Helper to convert File or Blob to Base64 Part
 export const fileToGenerativePart = async (fileOrUrl: File | string): Promise<{ inlineData: { data: string; mimeType: string } }> => {
   if (typeof fileOrUrl === 'string') {
-     // It's a URL, fetch it
-     const response = await fetch(fileOrUrl);
+     // It's a URL, fetch it — proxy Pinterest CDN images to avoid CORS
+     let fetchUrl = fileOrUrl;
+     if (fileOrUrl.includes('pinimg.com')) {
+       fetchUrl = `/api/pinterest/image?url=${encodeURIComponent(fileOrUrl)}`;
+     }
+     const response = await fetch(fetchUrl);
      const blob = await response.blob();
      return new Promise((resolve, reject) => {
         const reader = new FileReader();
