@@ -16,6 +16,16 @@ import {
   fetchUserBoards,
   fetchBoardPins,
 } from './services/pinterestService';
+import {
+  type GoogleAlbum,
+  type GooglePhoto,
+  isGooglePhotosConnected,
+  startGooglePhotosOAuth,
+  setGooglePhotosToken,
+  clearGooglePhotosToken,
+  fetchGoogleAlbums,
+  fetchAlbumPhotos,
+} from './services/googlePhotosService';
 import { 
   Home, 
   Armchair, 
@@ -111,7 +121,16 @@ const App: React.FC = () => {
   const [isLoadingBoards, setIsLoadingBoards] = useState(false);
   const [isLoadingPins, setIsLoadingPins] = useState(false);
   const PINTEREST_APP_ID = '1547505';
-  
+
+  const [googlePhotosConnected, setGooglePhotosConnected] = useState(() => isGooglePhotosConnected());
+  const [googleAlbums, setGoogleAlbums] = useState<GoogleAlbum[]>([]);
+  const [googleAlbumPhotos, setGoogleAlbumPhotos] = useState<GooglePhoto[]>([]);
+  const [selectedGoogleAlbumId, setSelectedGoogleAlbumId] = useState<string | null>(null);
+  const [selectedGoogleAlbumTitle, setSelectedGoogleAlbumTitle] = useState('');
+  const [isLoadingAlbums, setIsLoadingAlbums] = useState(false);
+  const [isLoadingGooglePhotos, setIsLoadingGooglePhotos] = useState(false);
+  const GOOGLE_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID_HERE';
+
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
   const [isPickingFromGallery, setIsPickingFromGallery] = useState(false);
 
@@ -296,6 +315,78 @@ const App: React.FC = () => {
     setSelectedBoardId(null);
     setSelectedBoardName('');
     setPinterestBoardPins([]);
+  };
+
+  const handleConnectGooglePhotos = async () => {
+    try {
+      setErrorMsg(null);
+      const result = await startGooglePhotosOAuth(GOOGLE_CLIENT_ID);
+      setGooglePhotosToken(result.access_token, result.expires_in);
+      setGooglePhotosConnected(true);
+      setIsLoadingAlbums(true);
+      try {
+        const albumsData = await fetchGoogleAlbums();
+        setGoogleAlbums(albumsData.items);
+      } catch (e: any) { setErrorMsg(e.message); }
+      finally { setIsLoadingAlbums(false); }
+      trackEvent('google_photos_oauth_connect');
+    } catch (e: any) { setErrorMsg(e.message || 'Failed to connect to Google Photos.'); }
+  };
+
+  const handleDisconnectGooglePhotos = () => {
+    clearGooglePhotosToken();
+    setGooglePhotosConnected(false);
+    setGoogleAlbums([]);
+    setGoogleAlbumPhotos([]);
+    setSelectedGoogleAlbumId(null);
+    setSelectedGoogleAlbumTitle('');
+    trackEvent('google_photos_oauth_disconnect');
+  };
+
+  const handleLoadGoogleAlbums = async () => {
+    setIsLoadingAlbums(true);
+    setErrorMsg(null);
+    try {
+      const albumsData = await fetchGoogleAlbums();
+      setGoogleAlbums(albumsData.items);
+    } catch (e: any) {
+      if (e.message.includes('expired') || e.message.includes('reconnect')) setGooglePhotosConnected(false);
+      setErrorMsg(e.message);
+    } finally { setIsLoadingAlbums(false); }
+  };
+
+  const handleSelectGoogleAlbum = async (albumId: string, albumTitle: string) => {
+    setSelectedGoogleAlbumId(albumId);
+    setSelectedGoogleAlbumTitle(albumTitle);
+    setIsLoadingGooglePhotos(true);
+    setGoogleAlbumPhotos([]);
+    setErrorMsg(null);
+    try {
+      const photosData = await fetchAlbumPhotos(albumId);
+      setGoogleAlbumPhotos(photosData.items);
+    } catch (e: any) {
+      if (e.message.includes('expired') || e.message.includes('reconnect')) setGooglePhotosConnected(false);
+      setErrorMsg(e.message);
+    } finally { setIsLoadingGooglePhotos(false); }
+  };
+
+  const handleBackToGoogleAlbums = () => {
+    setSelectedGoogleAlbumId(null);
+    setSelectedGoogleAlbumTitle('');
+    setGoogleAlbumPhotos([]);
+  };
+
+  const handleAddGooglePhoto = (photo: GooglePhoto) => {
+    const imageUrl = `${photo.baseUrl}=w1200`;
+    if (inspirationImages.some((img) => img.url === imageUrl)) return;
+    const newInspiration: UploadedImage = {
+      id: `google-photo-${photo.id}`,
+      url: imageUrl,
+      type: 'inspiration',
+      origin: 'search',
+      description: photo.filename,
+    };
+    setInspirationImages((prev) => [...prev, newInspiration]);
   };
 
   const handleAddBoardPin = (pin: PinterestBoardPin) => {
@@ -768,6 +859,66 @@ const App: React.FC = () => {
                           </div>
                         </div>
                       )}
+                      {googlePhotosConnected && (
+                        <div className="w-full mb-6">
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-2xl px-5 py-3">
+                              <div className="flex items-center gap-2 text-blue-700 text-sm font-semibold"><CheckCircle size={16} /> Google Photos Connected</div>
+                              <button onClick={handleDisconnectGooglePhotos} className="text-xs text-stone-400 hover:text-red-500 font-medium">Disconnect</button>
+                            </div>
+                            {!selectedGoogleAlbumId ? (
+                              <div>
+                                <div className="flex items-center justify-between mb-3">
+                                  <p className="text-sm font-semibold text-navy">Your Albums</p>
+                                  <button onClick={handleLoadGoogleAlbums} disabled={isLoadingAlbums} className="text-xs text-navy hover:underline font-medium">{isLoadingAlbums ? 'Loading...' : 'Refresh'}</button>
+                                </div>
+                                {isLoadingAlbums ? (
+                                  <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
+                                ) : googleAlbums.length === 0 ? (
+                                  <div className="text-center py-8 bg-stone-50 rounded-xl border border-stone-200">
+                                    <p className="text-stone-400 text-sm mb-3">No albums loaded yet.</p>
+                                    <button onClick={handleLoadGoogleAlbums} className="text-sm text-navy font-semibold hover:underline">Load My Albums</button>
+                                  </div>
+                                ) : (
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-80 overflow-y-auto p-1">
+                                    {googleAlbums.map((album) => (
+                                      <button key={album.id} onClick={() => handleSelectGoogleAlbum(album.id, album.title)} className="flex flex-col items-start p-3 bg-stone-50 hover:bg-stone-100 border border-stone-200 hover:border-navy rounded-xl text-left transition-all group">
+                                        <span className="text-sm font-semibold text-navy group-hover:text-black truncate w-full">{album.title}</span>
+                                        <span className="text-[10px] text-stone-400 mt-1">{album.mediaItemsCount} photos</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="flex items-center gap-2 mb-3">
+                                  <button onClick={handleBackToGoogleAlbums} className="text-navy hover:text-black p-1"><ChevronLeft size={18} /></button>
+                                  <p className="text-sm font-semibold text-navy">{selectedGoogleAlbumTitle}</p>
+                                </div>
+                                {isLoadingGooglePhotos ? (
+                                  <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
+                                ) : googleAlbumPhotos.length === 0 ? (
+                                  <p className="text-center py-8 text-stone-400 text-sm">No photos found in this album.</p>
+                                ) : (
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-80 overflow-y-auto p-1">
+                                    {googleAlbumPhotos.map((photo) => {
+                                      const imageUrl = `${photo.baseUrl}=w1200`;
+                                      const isAdded = inspirationImages.some((img) => img.url === imageUrl);
+                                      return (
+                                        <div key={photo.id} className="relative rounded-xl overflow-hidden border border-stone-200 bg-white group">
+                                          <img src={`${photo.baseUrl}=w400-h400-c`} alt={photo.filename} className="w-full aspect-square object-cover" />
+                                          <button onClick={() => handleAddGooglePhoto(photo)} disabled={isAdded} className={`absolute bottom-2 right-2 px-2 py-1 text-xs rounded-lg font-semibold shadow ${isAdded ? 'bg-stone-200 text-stone-600 cursor-default' : 'bg-navy text-white hover:bg-black'}`}>{isAdded ? 'Added' : 'Add'}</button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
                       <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6">
                         {!pinterestConnected && (
                           <button onClick={handleConnectPinterest} className="border border-dashed border-[#E60023] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-[#E60023]/5 transition-all duration-300 group">
@@ -775,6 +926,20 @@ const App: React.FC = () => {
                               <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12c0 5.084 3.163 9.426 7.627 11.174-.105-.949-.2-2.405.042-3.441.218-.937 1.407-5.965 1.407-5.965s-.359-.719-.359-1.782c0-1.668.967-2.914 2.171-2.914 1.023 0 1.518.769 1.518 1.69 0 1.029-.655 2.568-.994 3.995-.283 1.194.599 2.169 1.777 2.169 2.133 0 3.772-2.249 3.772-5.495 0-2.873-2.064-4.882-5.012-4.882-3.414 0-5.418 2.561-5.418 5.207 0 1.031.397 2.138.893 2.738a.36.36 0 01.083.345l-.333 1.36c-.053.22-.174.267-.402.161-1.499-.698-2.436-2.889-2.436-4.649 0-3.785 2.75-7.262 7.929-7.262 4.163 0 7.398 2.967 7.398 6.931 0 4.136-2.607 7.464-6.227 7.464-1.216 0-2.359-.631-2.75-1.378l-.748 2.853c-.271 1.043-1.002 2.35-1.492 3.146C9.57 23.812 10.763 24 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0z"/></svg>
                             </div>
                             <h3 className="font-bold text-[#E60023] text-lg">Connect Pinterest</h3>
+                          </button>
+                        )}
+                        {!googlePhotosConnected && (
+                          <button onClick={handleConnectGooglePhotos} className="border border-dashed border-[#1a73e8] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-[#1a73e8]/5 transition-all duration-300 group">
+                            <div className="mb-3 transform group-hover:scale-110 duration-300">
+                              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <path d="M12 2C9.243 2 7 4.243 7 7s2.243 5 5 5 5-2.243 5-5-2.243-5-5-5z" fill="#4285F4"/>
+                                <path d="M4.515 14.385A5 5 0 002 19h4.17A5.978 5.978 0 015 17c0-.692.118-1.356.33-1.975l-.815-1.41a.999.999 0 00-.999-.23z" fill="#FBBC05"/>
+                                <path d="M19.67 15.025A5.978 5.978 0 0119 17a5.978 5.978 0 01-1.17 3.538L22 22a9.956 9.956 0 002-6 9.957 9.957 0 00-2.515-6.615l-.815 1.41a.999.999 0 00.001.23z" fill="#EA4335"/>
+                                <path d="M17 17a5 5 0 01-5 5 5 5 0 01-5-5 5 5 0 015-5 5 5 0 015 5z" fill="#34A853"/>
+                                <circle cx="12" cy="17" r="3" fill="white"/>
+                              </svg>
+                            </div>
+                            <h3 className="font-bold text-[#1a73e8] text-lg">Connect Google Photos</h3>
                           </button>
                         )}
                         <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
