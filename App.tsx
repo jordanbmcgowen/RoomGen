@@ -709,13 +709,8 @@ const App: React.FC = () => {
                     </div>
                     <div className="p-6 sm:p-10 flex flex-col items-center">
                       <p className="text-stone-500 mb-8 text-sm text-left w-full">Upload style images or connect your Pinterest account to browse your boards and pins.</p>
-                      <div className="w-full mb-6">
-                        {!pinterestConnected ? (
-                          <button onClick={handleConnectPinterest} className="w-full flex items-center justify-center gap-3 py-4 px-6 bg-[#E60023] hover:bg-[#C5001A] text-white rounded-2xl font-semibold text-sm transition-all shadow-md hover:shadow-lg">
-                            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12c0 5.084 3.163 9.426 7.627 11.174-.105-.949-.2-2.405.042-3.441.218-.937 1.407-5.965 1.407-5.965s-.359-.719-.359-1.782c0-1.668.967-2.914 2.171-2.914 1.023 0 1.518.769 1.518 1.69 0 1.029-.655 2.568-.994 3.995-.283 1.194.599 2.169 1.777 2.169 2.133 0 3.772-2.249 3.772-5.495 0-2.873-2.064-4.882-5.012-4.882-3.414 0-5.418 2.561-5.418 5.207 0 1.031.397 2.138.893 2.738a.36.36 0 01.083.345l-.333 1.36c-.053.22-.174.267-.402.161-1.499-.698-2.436-2.889-2.436-4.649 0-3.785 2.75-7.262 7.929-7.262 4.163 0 7.398 2.967 7.398 6.931 0 4.136-2.607 7.464-6.227 7.464-1.216 0-2.359-.631-2.75-1.378l-.748 2.853c-.271 1.043-1.002 2.35-1.492 3.146C9.57 23.812 10.763 24 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0z"/></svg>
-                            Connect Pinterest Account
-                          </button>
-                        ) : (
+                      {pinterestConnected && (
+                        <div className="w-full mb-6">
                           <div className="space-y-4">
                             <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-2xl px-5 py-3">
                               <div className="flex items-center gap-2 text-green-700 text-sm font-semibold"><CheckCircle size={16} /> Pinterest Connected</div>
@@ -771,9 +766,17 @@ const App: React.FC = () => {
                               </div>
                             )}
                           </div>
-                        )}
-                      </div>
+                        </div>
+                      )}
                       <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-6">
+                        {!pinterestConnected && (
+                          <button onClick={handleConnectPinterest} className="border border-dashed border-[#E60023] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-[#E60023]/5 transition-all duration-300 group">
+                            <div className="text-[#E60023] mb-3 transform group-hover:scale-110 duration-300">
+                              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12c0 5.084 3.163 9.426 7.627 11.174-.105-.949-.2-2.405.042-3.441.218-.937 1.407-5.965 1.407-5.965s-.359-.719-.359-1.782c0-1.668.967-2.914 2.171-2.914 1.023 0 1.518.769 1.518 1.69 0 1.029-.655 2.568-.994 3.995-.283 1.194.599 2.169 1.777 2.169 2.133 0 3.772-2.249 3.772-5.495 0-2.873-2.064-4.882-5.012-4.882-3.414 0-5.418 2.561-5.418 5.207 0 1.031.397 2.138.893 2.738a.36.36 0 01.083.345l-.333 1.36c-.053.22-.174.267-.402.161-1.499-.698-2.436-2.889-2.436-4.649 0-3.785 2.75-7.262 7.929-7.262 4.163 0 7.398 2.967 7.398 6.931 0 4.136-2.607 7.464-6.227 7.464-1.216 0-2.359-.631-2.75-1.378l-.748 2.853c-.271 1.043-1.002 2.35-1.492 3.146C9.57 23.812 10.763 24 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0z"/></svg>
+                            </div>
+                            <h3 className="font-bold text-[#E60023] text-lg">Connect Pinterest</h3>
+                          </button>
+                        )}
                         <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
                         {inspirationImages.map((img) => (
                           <div key={img.id} onClick={() => toggleInspirationSelection(img.id)} className={`relative aspect-video rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 group bg-stone-50 ${selectedInspirationIds.includes(img.id) ? 'ring-4 ring-gold ring-offset-2' : 'border border-stone-200 hover:border-gold'}`}>
