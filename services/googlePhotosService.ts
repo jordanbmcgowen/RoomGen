@@ -152,6 +152,40 @@ export const fetchGoogleAlbums = async (pageSize = 50, pageToken?: string): Prom
     return { items, nextPageToken: data.nextPageToken || undefined };
 };
 
+export const fetchRecentPhotos = async (pageSize = 50, pageToken?: string): Promise<{ items: GooglePhoto[]; nextPageToken?: string }> => {
+    const token = getGooglePhotosToken();
+    if (!token) throw new Error('Not connected to Google Photos. Please connect first.');
+
+    let url = `${GOOGLE_PHOTOS_ALBUMS_ENDPOINT}?all=true&page_size=${pageSize}`;
+    if (pageToken) url += `&page_token=${encodeURIComponent(pageToken)}`;
+
+    const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (response.status === 401) {
+        clearGooglePhotosToken();
+        throw new Error('Google Photos session expired. Please reconnect.');
+    }
+
+    if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Failed to fetch photos (${response.status}): ${errText}`);
+    }
+
+    const data = await response.json();
+    const items: GooglePhoto[] = (data.mediaItems || [])
+        .filter((item: any) => item.mimeType?.startsWith('image/'))
+        .map((item: any) => ({
+            id: item.id,
+            filename: item.filename || 'photo',
+            baseUrl: item.baseUrl,
+            mimeType: item.mimeType,
+        }));
+
+    return { items, nextPageToken: data.nextPageToken || undefined };
+};
+
 export const fetchAlbumPhotos = async (albumId: string, pageSize = 50, pageToken?: string): Promise<{ items: GooglePhoto[]; nextPageToken?: string }> => {
     const token = getGooglePhotosToken();
     if (!token) throw new Error('Not connected to Google Photos. Please connect first.');
