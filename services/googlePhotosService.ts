@@ -94,6 +94,15 @@ export const startGooglePhotosOAuth = (clientId: string): Promise<{ access_token
             try {
                 const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
                 if (data.success && data.access_token) {
+                    const grantedScope: string = data.scope || '';
+                    if (!grantedScope.includes('photoslibrary')) {
+                        settleReject(
+                            'Google Photos access was not granted. ' +
+                            'Please ensure "photoslibrary.readonly" is added to your OAuth consent screen ' +
+                            `scopes in Google Cloud Console. Granted scope: "${grantedScope || '(none)'}"`
+                        );
+                        return;
+                    }
                     settleResolve(data.access_token, data.expires_in);
                 } else if (data.success === false) {
                     settleReject(data.error || 'Google Photos authorization failed.');

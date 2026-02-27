@@ -49,15 +49,24 @@ export const onRequestGet: PagesFunction = async (context) => {
                 body: JSON.stringify(body),
             });
         } else if (allRecent) {
-            // Fetch recent photos from the full library (not album-filtered)
-            let apiUrl = `${GOOGLE_PHOTOS_API}/mediaItems?pageSize=${pageSize}`;
-            if (pageToken) apiUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
+            // Fetch recent photos via mediaItems:search (GET /mediaItems was deprecated in 2024)
+            const body: Record<string, any> = {
+                pageSize: parseInt(pageSize, 10),
+                filters: {
+                    dateFilter: {
+                        ranges: [{ startDate: { year: 2000, month: 1, day: 1 }, endDate: { year: 2099, month: 12, day: 31 } }],
+                    },
+                },
+            };
+            if (pageToken) body.pageToken = pageToken;
 
-            googleRes = await fetch(apiUrl, {
+            googleRes = await fetch(`${GOOGLE_PHOTOS_API}/mediaItems:search`, {
+                method: 'POST',
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     'Content-Type': 'application/json',
                 },
+                body: JSON.stringify(body),
             });
         } else {
             // Fetch user's manually-created albums
