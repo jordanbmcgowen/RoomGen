@@ -54,7 +54,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
 function buildCallbackHTML(tokenData: any | null, error: string | null): string {
     const payload = tokenData
-        ? JSON.stringify({ success: true, access_token: tokenData.access_token, expires_in: tokenData.expires_in })
+        ? JSON.stringify({ success: true, access_token: tokenData.access_token, expires_in: tokenData.expires_in, scope: tokenData.scope || '' })
         : JSON.stringify({ success: false, error: error || 'Unknown error' });
 
     return `<!DOCTYPE html><html><head><title>Google Photos Auth</title></head><body>
