@@ -25,7 +25,7 @@ import {
   clearGooglePhotosToken,
   fetchGoogleAlbums,
   fetchAlbumPhotos,
-  fetchRecentPhotos,
+  fetchSharedAlbums,
 } from './services/googlePhotosService';
 import { 
   Home, 
@@ -125,15 +125,15 @@ const App: React.FC = () => {
 
   const [googlePhotosConnected, setGooglePhotosConnected] = useState(() => isGooglePhotosConnected());
   const [googleAlbums, setGoogleAlbums] = useState<GoogleAlbum[]>([]);
+  const [googleSharedAlbums, setGoogleSharedAlbums] = useState<GoogleAlbum[]>([]);
   const [googleAlbumPhotos, setGoogleAlbumPhotos] = useState<GooglePhoto[]>([]);
-  const [googleRecentPhotos, setGoogleRecentPhotos] = useState<GooglePhoto[]>([]);
   const [selectedGoogleAlbumId, setSelectedGoogleAlbumId] = useState<string | null>(null);
   const [selectedGoogleAlbumTitle, setSelectedGoogleAlbumTitle] = useState('');
   const [isLoadingAlbums, setIsLoadingAlbums] = useState(false);
   const [isLoadingGooglePhotos, setIsLoadingGooglePhotos] = useState(false);
-  const [isLoadingRecentPhotos, setIsLoadingRecentPhotos] = useState(false);
-  const [googlePhotoTab, setGooglePhotoTab] = useState<'albums' | 'recent'>('recent');
+  const [googlePhotoTab, setGooglePhotoTab] = useState<'my-albums' | 'shared-albums'>('my-albums');
   const [googleSectionError, setGoogleSectionError] = useState<string | null>(null);
+  const [googleGrantedScope, setGoogleGrantedScope] = useState<string>('');
   const GOOGLE_CLIENT_ID = '833555524754-ahk1olah766e8kgnhda223m7675iiskl.apps.googleusercontent.com';
 
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
@@ -328,14 +328,15 @@ const App: React.FC = () => {
       setGoogleSectionError(null);
       const result = await startGooglePhotosOAuth(GOOGLE_CLIENT_ID);
       setGooglePhotosToken(result.access_token, result.expires_in);
+      setGoogleGrantedScope(result.scope);
       setGooglePhotosConnected(true);
-      setGooglePhotoTab('recent');
-      setIsLoadingRecentPhotos(true);
+      setGooglePhotoTab('my-albums');
+      setIsLoadingAlbums(true);
       try {
-        const recentsData = await fetchRecentPhotos();
-        setGoogleRecentPhotos(recentsData.items);
+        const albumsData = await fetchGoogleAlbums();
+        setGoogleAlbums(albumsData.items);
       } catch (e: any) { setGoogleSectionError(e.message); }
-      finally { setIsLoadingRecentPhotos(false); }
+      finally { setIsLoadingAlbums(false); }
       trackEvent('google_photos_oauth_connect');
     } catch (e: any) { setErrorMsg(e.message || 'Failed to connect to Google Photos.'); }
   };
@@ -344,11 +345,12 @@ const App: React.FC = () => {
     clearGooglePhotosToken();
     setGooglePhotosConnected(false);
     setGoogleAlbums([]);
+    setGoogleSharedAlbums([]);
     setGoogleAlbumPhotos([]);
-    setGoogleRecentPhotos([]);
     setSelectedGoogleAlbumId(null);
     setSelectedGoogleAlbumTitle('');
     setGoogleSectionError(null);
+    setGoogleGrantedScope('');
     trackEvent('google_photos_oauth_disconnect');
   };
 
@@ -364,16 +366,16 @@ const App: React.FC = () => {
     } finally { setIsLoadingAlbums(false); }
   };
 
-  const handleLoadRecentPhotos = async () => {
-    setIsLoadingRecentPhotos(true);
+  const handleLoadSharedAlbums = async () => {
+    setIsLoadingAlbums(true);
     setGoogleSectionError(null);
     try {
-      const recentsData = await fetchRecentPhotos();
-      setGoogleRecentPhotos(recentsData.items);
+      const albumsData = await fetchSharedAlbums();
+      setGoogleSharedAlbums(albumsData.items);
     } catch (e: any) {
       if (e.message.includes('expired') || e.message.includes('reconnect')) setGooglePhotosConnected(false);
       setGoogleSectionError(e.message);
-    } finally { setIsLoadingRecentPhotos(false); }
+    } finally { setIsLoadingAlbums(false); }
   };
 
   const handleSelectGoogleAlbum = async (albumId: string, albumTitle: string) => {
@@ -884,7 +886,10 @@ const App: React.FC = () => {
                         <div className="w-full mb-6">
                           <div className="space-y-4">
                             <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-2xl px-5 py-3">
-                              <div className="flex items-center gap-2 text-blue-700 text-sm font-semibold"><CheckCircle size={16} /> Google Photos Connected</div>
+                              <div className="flex flex-col">
+                                <div className="flex items-center gap-2 text-blue-700 text-sm font-semibold"><CheckCircle size={16} /> Google Photos Connected</div>
+                                {googleGrantedScope && <span className="text-[10px] text-blue-500 mt-0.5">Scope: {googleGrantedScope}</span>}
+                              </div>
                               <button onClick={handleDisconnectGooglePhotos} className="text-xs text-stone-400 hover:text-red-500 font-medium">Disconnect</button>
                             </div>
                             {googleSectionError && (
@@ -893,27 +898,54 @@ const App: React.FC = () => {
                                 <span>{googleSectionError}</span>
                               </div>
                             )}
-                            {/* Tab bar */}
                             <div className="flex gap-2">
-                              <button onClick={() => { setGooglePhotoTab('recent'); if (googleRecentPhotos.length === 0) handleLoadRecentPhotos(); }} className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${googlePhotoTab === 'recent' ? 'bg-navy text-white' : 'bg-stone-100 text-stone-500 hover:bg-stone-200'}`}>Recent Photos</button>
-                              <button onClick={() => { setGooglePhotoTab('albums'); if (googleAlbums.length === 0) handleLoadGoogleAlbums(); }} className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${googlePhotoTab === 'albums' ? 'bg-navy text-white' : 'bg-stone-100 text-stone-500 hover:bg-stone-200'}`}>Albums</button>
+                              <button onClick={() => { setGooglePhotoTab('my-albums'); if (googleAlbums.length === 0) handleLoadGoogleAlbums(); }} className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${googlePhotoTab === 'my-albums' ? 'bg-navy text-white' : 'bg-stone-100 text-stone-500 hover:bg-stone-200'}`}>My Albums</button>
+                              <button onClick={() => { setGooglePhotoTab('shared-albums'); if (googleSharedAlbums.length === 0) handleLoadSharedAlbums(); }} className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${googlePhotoTab === 'shared-albums' ? 'bg-navy text-white' : 'bg-stone-100 text-stone-500 hover:bg-stone-200'}`}>Shared Albums</button>
                             </div>
-                            {googlePhotoTab === 'recent' && (
+                            {!selectedGoogleAlbumId ? (
                               <div>
                                 <div className="flex items-center justify-between mb-3">
-                                  <p className="text-sm font-semibold text-navy">Recent Photos</p>
-                                  <button onClick={handleLoadRecentPhotos} disabled={isLoadingRecentPhotos} className="text-xs text-navy hover:underline font-medium">{isLoadingRecentPhotos ? 'Loading...' : 'Refresh'}</button>
+                                  <p className="text-sm font-semibold text-navy">{googlePhotoTab === 'my-albums' ? 'My Albums' : 'Shared Albums'}</p>
+                                  <button onClick={googlePhotoTab === 'my-albums' ? handleLoadGoogleAlbums : handleLoadSharedAlbums} disabled={isLoadingAlbums} className="text-xs text-navy hover:underline font-medium">{isLoadingAlbums ? 'Loading...' : 'Refresh'}</button>
                                 </div>
-                                {isLoadingRecentPhotos ? (
+                                {isLoadingAlbums ? (
                                   <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
-                                ) : googleRecentPhotos.length === 0 ? (
-                                  <div className="text-center py-8 bg-stone-50 rounded-xl border border-stone-200">
-                                    <p className="text-stone-400 text-sm mb-3">No photos found.</p>
-                                    <button onClick={handleLoadRecentPhotos} className="text-sm text-navy font-semibold hover:underline">Load Photos</button>
+                                ) : (googlePhotoTab === 'my-albums' ? googleAlbums : googleSharedAlbums).length === 0 ? (
+                                  <div className="text-center py-8 bg-stone-50 rounded-xl border border-stone-200 px-4">
+                                    {googlePhotoTab === 'my-albums' ? (
+                                      <>
+                                        <p className="text-stone-400 text-sm mb-1">No albums found.</p>
+                                        <p className="text-stone-400 text-xs mb-3">Create an album in the Google Photos app, then refresh. Or switch to Shared Albums.</p>
+                                      </>
+                                    ) : (
+                                      <p className="text-stone-400 text-sm mb-3">No shared albums found.</p>
+                                    )}
+                                    <button onClick={googlePhotoTab === 'my-albums' ? handleLoadGoogleAlbums : handleLoadSharedAlbums} className="text-sm text-navy font-semibold hover:underline">Retry</button>
                                   </div>
                                 ) : (
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-80 overflow-y-auto p-1">
+                                    {(googlePhotoTab === 'my-albums' ? googleAlbums : googleSharedAlbums).map((album) => (
+                                      <button key={album.id} onClick={() => handleSelectGoogleAlbum(album.id, album.title)} className="flex flex-col items-start p-3 bg-stone-50 hover:bg-stone-100 border border-stone-200 hover:border-navy rounded-xl text-left transition-all group">
+                                        <span className="text-sm font-semibold text-navy group-hover:text-black truncate w-full">{album.title}</span>
+                                        <span className="text-[10px] text-stone-400 mt-1">{album.mediaItemsCount} photos</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="flex items-center gap-2 mb-3">
+                                  <button onClick={handleBackToGoogleAlbums} className="text-navy hover:text-black p-1"><ChevronLeft size={18} /></button>
+                                  <p className="text-sm font-semibold text-navy">{selectedGoogleAlbumTitle}</p>
+                                </div>
+                                {isLoadingGooglePhotos ? (
+                                  <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
+                                ) : googleAlbumPhotos.length === 0 ? (
+                                  <p className="text-center py-8 text-stone-400 text-sm">No photos found in this album.</p>
+                                ) : (
                                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-80 overflow-y-auto p-1">
-                                    {googleRecentPhotos.map((photo) => {
+                                    {googleAlbumPhotos.map((photo) => {
                                       const imageUrl = `${photo.baseUrl}=w1200`;
                                       const isAdded = inspirationImages.some((img) => img.url === imageUrl);
                                       return (
@@ -926,58 +958,6 @@ const App: React.FC = () => {
                                   </div>
                                 )}
                               </div>
-                            )}
-                            {googlePhotoTab === 'albums' && (
-                              !selectedGoogleAlbumId ? (
-                                <div>
-                                  <div className="flex items-center justify-between mb-3">
-                                    <p className="text-sm font-semibold text-navy">Your Albums</p>
-                                    <button onClick={handleLoadGoogleAlbums} disabled={isLoadingAlbums} className="text-xs text-navy hover:underline font-medium">{isLoadingAlbums ? 'Loading...' : 'Refresh'}</button>
-                                  </div>
-                                  {isLoadingAlbums ? (
-                                    <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
-                                  ) : googleAlbums.length === 0 ? (
-                                    <div className="text-center py-8 bg-stone-50 rounded-xl border border-stone-200">
-                                      <p className="text-stone-400 text-sm mb-3">No albums found. Albums must be manually created in Google Photos.</p>
-                                      <button onClick={handleLoadGoogleAlbums} className="text-sm text-navy font-semibold hover:underline">Retry</button>
-                                    </div>
-                                  ) : (
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-80 overflow-y-auto p-1">
-                                      {googleAlbums.map((album) => (
-                                        <button key={album.id} onClick={() => handleSelectGoogleAlbum(album.id, album.title)} className="flex flex-col items-start p-3 bg-stone-50 hover:bg-stone-100 border border-stone-200 hover:border-navy rounded-xl text-left transition-all group">
-                                          <span className="text-sm font-semibold text-navy group-hover:text-black truncate w-full">{album.title}</span>
-                                          <span className="text-[10px] text-stone-400 mt-1">{album.mediaItemsCount} photos</span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              ) : (
-                                <div>
-                                  <div className="flex items-center gap-2 mb-3">
-                                    <button onClick={handleBackToGoogleAlbums} className="text-navy hover:text-black p-1"><ChevronLeft size={18} /></button>
-                                    <p className="text-sm font-semibold text-navy">{selectedGoogleAlbumTitle}</p>
-                                  </div>
-                                  {isLoadingGooglePhotos ? (
-                                    <div className="flex justify-center py-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-navy"></div></div>
-                                  ) : googleAlbumPhotos.length === 0 ? (
-                                    <p className="text-center py-8 text-stone-400 text-sm">No photos found in this album.</p>
-                                  ) : (
-                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-h-80 overflow-y-auto p-1">
-                                      {googleAlbumPhotos.map((photo) => {
-                                        const imageUrl = `${photo.baseUrl}=w1200`;
-                                        const isAdded = inspirationImages.some((img) => img.url === imageUrl);
-                                        return (
-                                          <div key={photo.id} className="relative rounded-xl overflow-hidden border border-stone-200 bg-white group">
-                                            <img src={`${photo.baseUrl}=w400-h400-c`} alt={photo.filename} className="w-full aspect-square object-cover" />
-                                            <button onClick={() => handleAddGooglePhoto(photo)} disabled={isAdded} className={`absolute bottom-2 right-2 px-2 py-1 text-xs rounded-lg font-semibold shadow ${isAdded ? 'bg-stone-200 text-stone-600 cursor-default' : 'bg-navy text-white hover:bg-black'}`}>{isAdded ? 'Added' : 'Add'}</button>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                                </div>
-                              )
                             )}
                           </div>
                         </div>

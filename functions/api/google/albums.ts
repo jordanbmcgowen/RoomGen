@@ -33,10 +33,10 @@ export const onRequestGet: PagesFunction = async (context) => {
     try {
         let googleRes: Response;
 
-        const allRecent = url.searchParams.get('all') === 'true';
+        const isShared = url.searchParams.get('shared') === 'true';
 
         if (albumId) {
-            // Fetch media items for a specific album (Google requires POST for this)
+            // Fetch media items for a specific album
             const body: Record<string, any> = { albumId, pageSize: parseInt(pageSize, 10) };
             if (pageToken) body.pageToken = pageToken;
 
@@ -48,25 +48,16 @@ export const onRequestGet: PagesFunction = async (context) => {
                 },
                 body: JSON.stringify(body),
             });
-        } else if (allRecent) {
-            // Fetch recent photos via mediaItems:search (GET /mediaItems was deprecated in 2024)
-            const body: Record<string, any> = {
-                pageSize: parseInt(pageSize, 10),
-                filters: {
-                    dateFilter: {
-                        ranges: [{ startDate: { year: 2000, month: 1, day: 1 }, endDate: { year: 2099, month: 12, day: 31 } }],
-                    },
-                },
-            };
-            if (pageToken) body.pageToken = pageToken;
+        } else if (isShared) {
+            // Fetch shared albums
+            let apiUrl = `${GOOGLE_PHOTOS_API}/sharedAlbums?pageSize=${pageSize}`;
+            if (pageToken) apiUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
 
-            googleRes = await fetch(`${GOOGLE_PHOTOS_API}/mediaItems:search`, {
-                method: 'POST',
+            googleRes = await fetch(apiUrl, {
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(body),
             });
         } else {
             // Fetch user's manually-created albums
