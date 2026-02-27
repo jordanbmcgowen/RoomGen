@@ -33,6 +33,8 @@ export const onRequestGet: PagesFunction = async (context) => {
     try {
         let googleRes: Response;
 
+        const allRecent = url.searchParams.get('all') === 'true';
+
         if (albumId) {
             // Fetch media items for a specific album (Google requires POST for this)
             const body: Record<string, any> = { albumId, pageSize: parseInt(pageSize, 10) };
@@ -46,8 +48,19 @@ export const onRequestGet: PagesFunction = async (context) => {
                 },
                 body: JSON.stringify(body),
             });
+        } else if (allRecent) {
+            // Fetch recent photos from the full library (not album-filtered)
+            let apiUrl = `${GOOGLE_PHOTOS_API}/mediaItems?pageSize=${pageSize}`;
+            if (pageToken) apiUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
+
+            googleRes = await fetch(apiUrl, {
+                headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                },
+            });
         } else {
-            // Fetch user's albums
+            // Fetch user's manually-created albums
             let apiUrl = `${GOOGLE_PHOTOS_API}/albums?pageSize=${pageSize}`;
             if (pageToken) apiUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
 
