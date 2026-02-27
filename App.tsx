@@ -129,7 +129,7 @@ const App: React.FC = () => {
   const [selectedGoogleAlbumTitle, setSelectedGoogleAlbumTitle] = useState('');
   const [isLoadingAlbums, setIsLoadingAlbums] = useState(false);
   const [isLoadingGooglePhotos, setIsLoadingGooglePhotos] = useState(false);
-  const GOOGLE_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID_HERE';
+  const GOOGLE_CLIENT_ID = '833555524754-ahk1olah766e8kgnhda223m7675iiskl.apps.googleusercontent.com';
 
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
   const [isPickingFromGallery, setIsPickingFromGallery] = useState(false);
