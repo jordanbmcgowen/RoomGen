@@ -58,7 +58,8 @@ export const startGooglePhotosOAuth = (clientId: string): Promise<{ access_token
             `&response_type=code` +
             `&scope=${encodeURIComponent(scope)}` +
             `&state=${state}` +
-            `&access_type=online`;
+            `&access_type=online` +
+            `&prompt=consent`;
 
         const popup = window.open(authUrl, 'google_photos_auth', 'width=600,height=700,scrollbars=yes');
         if (!popup) {
