@@ -46,7 +46,7 @@ export const isGooglePhotosConnected = (): boolean => {
 };
 
 // --- OAuth flow ---
-export const startGooglePhotosOAuth = (clientId: string): Promise<{ access_token: string; expires_in: number }> => {
+export const startGooglePhotosOAuth = (clientId: string): Promise<{ access_token: string; expires_in: number; scope: string }> => {
     return new Promise((resolve, reject) => {
         const redirectUri = `${window.location.origin}/api/google/callback`;
         const scope = 'https://www.googleapis.com/auth/photoslibrary.readonly';
@@ -75,11 +75,11 @@ export const startGooglePhotosOAuth = (clientId: string): Promise<{ access_token
             window.removeEventListener('message', handleMessage);
         };
 
-        const settleResolve = (token: string, expiresIn?: number) => {
+        const settleResolve = (token: string, expiresIn?: number, scope?: string) => {
             if (isSettled) return;
             isSettled = true;
             cleanup();
-            resolve({ access_token: token, expires_in: expiresIn || 3600 });
+            resolve({ access_token: token, expires_in: expiresIn || 3600, scope: scope || '' });
         };
 
         const settleReject = (message: string) => {
@@ -94,16 +94,7 @@ export const startGooglePhotosOAuth = (clientId: string): Promise<{ access_token
             try {
                 const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
                 if (data.success && data.access_token) {
-                    const grantedScope: string = data.scope || '';
-                    if (!grantedScope.includes('photoslibrary')) {
-                        settleReject(
-                            'Google Photos access was not granted. ' +
-                            'Please ensure "photoslibrary.readonly" is added to your OAuth consent screen ' +
-                            `scopes in Google Cloud Console. Granted scope: "${grantedScope || '(none)'}"`
-                        );
-                        return;
-                    }
-                    settleResolve(data.access_token, data.expires_in);
+                    settleResolve(data.access_token, data.expires_in, data.scope);
                 } else if (data.success === false) {
                     settleReject(data.error || 'Google Photos authorization failed.');
                 }
@@ -162,11 +153,11 @@ export const fetchGoogleAlbums = async (pageSize = 50, pageToken?: string): Prom
     return { items, nextPageToken: data.nextPageToken || undefined };
 };
 
-export const fetchRecentPhotos = async (pageSize = 50, pageToken?: string): Promise<{ items: GooglePhoto[]; nextPageToken?: string }> => {
+export const fetchSharedAlbums = async (pageSize = 50, pageToken?: string): Promise<{ items: GoogleAlbum[]; nextPageToken?: string }> => {
     const token = getGooglePhotosToken();
     if (!token) throw new Error('Not connected to Google Photos. Please connect first.');
 
-    let url = `${GOOGLE_PHOTOS_ALBUMS_ENDPOINT}?all=true&page_size=${pageSize}`;
+    let url = `${GOOGLE_PHOTOS_ALBUMS_ENDPOINT}?shared=true&page_size=${pageSize}`;
     if (pageToken) url += `&page_token=${encodeURIComponent(pageToken)}`;
 
     const response = await fetch(url, {
@@ -180,18 +171,16 @@ export const fetchRecentPhotos = async (pageSize = 50, pageToken?: string): Prom
 
     if (!response.ok) {
         const errText = await response.text();
-        throw new Error(`Failed to fetch photos (${response.status}): ${errText}`);
+        throw new Error(`Failed to fetch shared albums (${response.status}): ${errText}`);
     }
 
     const data = await response.json();
-    const items: GooglePhoto[] = (data.mediaItems || [])
-        .filter((item: any) => item.mimeType?.startsWith('image/'))
-        .map((item: any) => ({
-            id: item.id,
-            filename: item.filename || 'photo',
-            baseUrl: item.baseUrl,
-            mimeType: item.mimeType,
-        }));
+    const items: GoogleAlbum[] = (data.sharedAlbums || []).map((a: any) => ({
+        id: a.id,
+        title: a.title || 'Shared Album',
+        mediaItemsCount: parseInt(a.mediaItemsCount || '0', 10),
+        coverPhotoBaseUrl: a.coverPhotoBaseUrl || undefined,
+    }));
 
     return { items, nextPageToken: data.nextPageToken || undefined };
 };
