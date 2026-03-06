@@ -16,14 +16,6 @@ import {
   fetchUserBoards,
   fetchBoardPins,
 } from './services/pinterestService';
-import {
-  type GooglePhoto,
-  isGooglePhotosConnected,
-  startGooglePhotosOAuth,
-  setGooglePhotosToken,
-  clearGooglePhotosToken,
-  runPickerFlow,
-} from './services/googlePhotosService';
 import { 
   Home, 
   Armchair, 
@@ -120,11 +112,6 @@ const App: React.FC = () => {
   const [isLoadingPins, setIsLoadingPins] = useState(false);
   const PINTEREST_APP_ID = '1547505';
 
-  const [googlePhotosConnected, setGooglePhotosConnected] = useState(() => isGooglePhotosConnected());
-  const [isPickingGooglePhotos, setIsPickingGooglePhotos] = useState(false);
-  const [googlePickerStatus, setGooglePickerStatus] = useState<string>('');
-  const [googleSectionError, setGoogleSectionError] = useState<string | null>(null);
-  const GOOGLE_CLIENT_ID = '833555524754-ahk1olah766e8kgnhda223m7675iiskl.apps.googleusercontent.com';
 
   const [targetPreviewModes, setTargetPreviewModes] = useState<Record<string, 'original' | 'generated'>>({});
   const [isPickingFromGallery, setIsPickingFromGallery] = useState(false);
@@ -310,64 +297,6 @@ const App: React.FC = () => {
     setSelectedBoardId(null);
     setSelectedBoardName('');
     setPinterestBoardPins([]);
-  };
-
-  const handleConnectGooglePhotos = async () => {
-    try {
-      setErrorMsg(null);
-      setGoogleSectionError(null);
-      const result = await startGooglePhotosOAuth(GOOGLE_CLIENT_ID);
-      setGooglePhotosToken(result.access_token, result.expires_in);
-      setGoogleGrantedScope(result.scope);
-      setGooglePhotosConnected(true);
-      setGooglePhotoTab('my-albums');
-      setIsLoadingAlbums(true);
-      try {
-        const albumsData = await fetchGoogleAlbums();
-        setGoogleAlbums(albumsData.items);
-      } catch (e: any) { setGoogleSectionError(e.message); }
-      finally { setIsLoadingAlbums(false); }
-      trackEvent('google_photos_oauth_connect');
-    } catch (e: any) { setErrorMsg(e.message || 'Failed to connect to Google Photos.'); }
-  };
-
-  const handleDisconnectGooglePhotos = () => {
-    clearGooglePhotosToken();
-    setGooglePhotosConnected(false);
-    setGoogleSectionError(null);
-    trackEvent('google_photos_oauth_disconnect');
-  };
-
-  const handleOpenGooglePicker = async () => {
-    setIsPickingGooglePhotos(true);
-    setGoogleSectionError(null);
-    try {
-      const photos = await runPickerFlow((msg) => setGooglePickerStatus(msg));
-      if (photos.length === 0) {
-        setGoogleSectionError('No photos were selected.');
-        return;
-      }
-      const newImages: UploadedImage[] = photos
-        .filter((photo) => !inspirationImages.some((img) => img.url.startsWith(photo.baseUrl)))
-        .map((photo) => ({
-          id: 'google-photo-' + photo.id,
-          url: photo.baseUrl + '=w1200',
-          type: 'inspiration' as const,
-          origin: 'search' as const,
-          description: photo.filename,
-        }));
-      setInspirationImages((prev) => [...prev, ...newImages]);
-      setSelectedInspirationIds((prev) => [...prev, ...newImages.map((img) => img.id)]);
-      trackEvent('google_photos_picker_import', { count: newImages.length });
-    } catch (e: any) {
-      if (e.message?.includes('expired') || e.message?.includes('reconnect')) {
-        setGooglePhotosConnected(false);
-      }
-      setGoogleSectionError(e.message || 'Failed to open Google Photos picker.');
-    } finally {
-      setIsPickingGooglePhotos(false);
-      setGooglePickerStatus('');
-    }
   };
 
 
@@ -842,59 +771,6 @@ const App: React.FC = () => {
                           </div>
                         </div>
                       )}
-                      {googlePhotosConnected && (
-          <div className="w-full mb-6 space-y-4">
-            <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-2xl px-5 py-3">
-              <div className="flex items-center gap-2 text-blue-700 text-sm font-semibold">
-                <CheckCircle size={16} /> Google Photos Connected
-              </div>
-              <button onClick={handleDisconnectGooglePhotos} className="text-xs text-stone-400 hover:text-red-500 font-medium">
-                Disconnect
-              </button>
-            </div>
-            {googleSectionError && (
-              <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs">
-                <AlertCircle size={14} className="flex-shrink-0" />
-                <span>{googleSectionError}</span>
-              </div>
-            )}
-            <button
-              onClick={handleOpenGooglePicker}
-              disabled={isPickingGooglePhotos}
-              className="w-full flex items-center justify-center gap-3 py-4 px-6 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-2xl text-blue-700 font-semibold text-sm transition-all disabled:opacity-60"
-            >
-              {isPickingGooglePhotos ? (
-                <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-700" />
-                  {googlePickerStatus || 'Opening picker...'}
-                </>
-              ) : (
-                <>
-                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
-                    <path d="M12 2C9.243 2 7 4.243 7 7s2.243 5 5 5 5-2.243 5-5-2.243-5-5-5z" fill="#4285F4"/>
-                    <circle cx="12" cy="17" r="5" fill="#34A853"/>
-                    <circle cx="12" cy="17" r="3" fill="white"/>
-                  </svg>
-                  Select Photos from Google Photos
-                </>
-              )}
-            </button>
-          </div>
-        )}
-                {!googlePhotosConnected && (
-                          <button onClick={handleConnectGooglePhotos} className="border border-dashed border-[#1a73e8] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-[#1a73e8]/5 transition-all duration-300 group">
-                            <div className="mb-3 transform group-hover:scale-110 duration-300">
-                              <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M12 2C9.243 2 7 4.243 7 7s2.243 5 5 5 5-2.243 5-5-2.243-5-5-5z" fill="#4285F4"/>
-                                <path d="M4.515 14.385A5 5 0 002 19h4.17A5.978 5.978 0 015 17c0-.692.118-1.356.33-1.975l-.815-1.41a.999.999 0 00-.999-.23z" fill="#FBBC05"/>
-                                <path d="M19.67 15.025A5.978 5.978 0 0119 17a5.978 5.978 0 01-1.17 3.538L22 22a9.956 9.956 0 002-6 9.957 9.957 0 00-2.515-6.615l-.815 1.41a.999.999 0 00.001.23z" fill="#EA4335"/>
-                                <path d="M17 17a5 5 0 01-5 5 5 5 0 01-5-5 5 5 0 015-5 5 5 0 015 5z" fill="#34A853"/>
-                                <circle cx="12" cy="17" r="3" fill="white"/>
-                              </svg>
-                            </div>
-                            <h3 className="font-bold text-[#1a73e8] text-lg">Connect Google Photos</h3>
-                          </button>
-                        )}
                         <UploadZone label="Upload Ref" compact onFileSelect={(f) => handleFileUpload(f, 'inspiration')} icon={<Lightbulb size={24} />} />
                         {inspirationImages.map((img) => (
                           <div key={img.id} onClick={() => toggleInspirationSelection(img.id)} className={`relative aspect-video rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 group bg-stone-50 ${selectedInspirationIds.includes(img.id) ? 'ring-4 ring-gold ring-offset-2' : 'border border-stone-200 hover:border-gold'}`}>
