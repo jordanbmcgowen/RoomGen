@@ -171,7 +171,7 @@ export const generateRoomDesign = async (
 
   const sourceCount = sourceParts.length;
   const inspirationCount = inspirationParts.length;
-  const model = "gemini-3-pro-image-preview";
+  const model = "gemini-3.1-flash-image-preview";
   
   // 2. Generation Loop with Verification
   let attempts = 0;
