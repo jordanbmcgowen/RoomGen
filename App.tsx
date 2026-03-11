@@ -779,7 +779,6 @@ const App: React.FC = () => {
                           </div>
                         ))}
                       </div>
-                    </div>
                 </section>
 
                 {/* Step 3 */}
