@@ -3,6 +3,7 @@ import { UploadedImage, GeneratedImage, AppStep, LoadingState } from './types';
 import { Button } from './components/Button';
 import { UploadZone } from './components/UploadZone';
 import { generateRoomDesign } from './services/geminiService';
+import { loadSavedDesigns, saveSavedDesigns, migrateFromLocalStorage } from './services/galleryStorage';
 import {
   searchPinterestPins,
   translatePinterestError,
@@ -122,14 +123,7 @@ const App: React.FC = () => {
   
   const [distributeItems] = useState<boolean>(true);
   
-  const [savedDesigns, setSavedDesigns] = useState<GeneratedImage[]>(() => {
-    try {
-      const saved = localStorage.getItem('room_gen_saved_designs');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
+  const [savedDesigns, setSavedDesigns] = useState<GeneratedImage[]>([]);
   
   const [userInstruction, setUserInstruction] = useState('');
   const [revisionInstruction, setRevisionInstruction] = useState('');
@@ -140,12 +134,26 @@ const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
 
-  // Persist Gallery
+  // Load gallery from IndexedDB on mount (migrates from localStorage if needed)
+  const [galleryLoaded, setGalleryLoaded] = useState(false);
   useEffect(() => {
-    try {
-      localStorage.setItem('room_gen_saved_designs', JSON.stringify(savedDesigns));
-    } catch (e) {}
-  }, [savedDesigns]);
+    (async () => {
+      const migrated = await migrateFromLocalStorage();
+      if (migrated.length > 0) {
+        setSavedDesigns(migrated);
+      } else {
+        const designs = await loadSavedDesigns();
+        setSavedDesigns(designs);
+      }
+      setGalleryLoaded(true);
+    })();
+  }, []);
+
+  // Persist gallery to IndexedDB whenever it changes
+  useEffect(() => {
+    if (!galleryLoaded) return;
+    saveSavedDesigns(savedDesigns);
+  }, [savedDesigns, galleryLoaded]);
 
   // Ensure viewingImageId is valid
   useEffect(() => {
