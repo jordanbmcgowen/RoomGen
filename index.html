@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="p:domain_verify" content="d9a7aca3a7eb9e02890fce29e2989c2c"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" />
-    <title>RoomGen</title>
+    <meta name="theme-color" content="#07070C" />
+    <title>RoomGen — AI Interior Design Studio</title>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-C99KY6XTM8"></script>
     <script>
@@ -15,19 +16,33 @@
       gtag('config', 'G-C99KY6XTM8');
     </script>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <script>
       tailwind.config = {
         theme: {
           extend: {
             colors: {
-              navy: '#0C1B2A',
-              brown: '#5A3825',
-              gold: '#D4AF37',
-              black: '#000000',
+              ink: '#07070C',
+              panel: '#0D0D15',
             },
             fontFamily: {
               sans: ['Inter', 'sans-serif'],
+              display: ['Space Grotesk', 'Inter', 'sans-serif'],
+            },
+            animation: {
+              'fade-in': 'fadeIn 0.5s ease-out both',
+              'slide-up': 'slideUp 0.5s ease-out both',
+              'glow-spin': 'spin 1.2s linear infinite',
+            },
+            keyframes: {
+              fadeIn: {
+                '0%': { opacity: '0', transform: 'translateY(8px)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              },
+              slideUp: {
+                '0%': { opacity: '0', transform: 'translateY(16px)' },
+                '100%': { opacity: '1', transform: 'translateY(0)' },
+              },
             }
           }
         }
@@ -43,12 +58,29 @@
         position: relative;
         margin: 0;
         padding: 0;
+        background-color: #07070C;
       }
-      body { 
-        font-family: 'Inter', sans-serif; 
+      body {
+        font-family: 'Inter', sans-serif;
         -webkit-tap-highlight-color: transparent;
       }
-      /* Custom scrollbar for gallery */
+      /* Ambient background glows */
+      .ambient-bg::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 0;
+        background:
+          radial-gradient(600px circle at 15% -5%, rgba(124, 58, 237, 0.16), transparent 60%),
+          radial-gradient(700px circle at 85% 5%, rgba(34, 211, 238, 0.10), transparent 60%),
+          radial-gradient(900px circle at 50% 110%, rgba(99, 102, 241, 0.10), transparent 60%);
+      }
+      /* Custom scrollbar */
+      ::-webkit-scrollbar { width: 10px; height: 10px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 8px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
       .scrollbar-hide::-webkit-scrollbar {
           display: none;
       }
@@ -59,6 +91,19 @@
       /* Fix for iOS momentum scrolling */
       .overflow-x-auto {
         -webkit-overflow-scrolling: touch;
+      }
+      /* Gradient text helper */
+      .text-gradient {
+        background: linear-gradient(100deg, #ffffff 0%, #c4b5fd 45%, #67e8f9 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      /* Conic gradient spinner ring */
+      .spinner-ring {
+        background: conic-gradient(from 0deg, rgba(124,58,237,0) 0%, #7c3aed 55%, #22d3ee 100%);
+        -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+        mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
       }
     </style>
   <script type="importmap">
@@ -73,7 +118,7 @@
 }
 </script>
 </head>
-  <body class="bg-white text-black antialiased selection:bg-gold/20 selection:text-navy">
+  <body class="bg-ink text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-white ambient-bg">
     <div id="root"></div>
         <script type="module" src="/index.tsx"></script>
   </body>

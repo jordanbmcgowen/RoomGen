@@ -16,7 +16,7 @@ export interface GeneratedImage {
   sourceId: string;
   targetId: string;
   timestamp: number;
-  quality?: 'standard' | 'high-res';
+  quality?: string;
   usedSourceIds?: string[];
   usedInspirationIds?: string[];
   instruction?: string; // The prompt used to generate this specific version
@@ -32,7 +32,7 @@ export enum AppStep {
 
 export type LoadingState = 'idle' | 'searching' | 'generating' | 'error';
 
-export type RenderQuality = 'standard' | 'high-res';
+export type RenderQuality = '1K' | '2K' | '4K';
 
 declare global {
   interface AIStudio {

@@ -6,26 +6,26 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   loadingText?: string;
 }
 
-export const Button: React.FC<ButtonProps> = ({ 
-  children, 
-  variant = 'primary', 
-  isLoading, 
+export const Button: React.FC<ButtonProps> = ({
+  children,
+  variant = 'primary',
+  isLoading,
   loadingText = "Processing...",
-  className = '', 
-  disabled, 
-  ...props 
+  className = '',
+  disabled,
+  ...props
 }) => {
-  const baseStyle = "px-6 py-3 rounded-lg font-medium transition-all duration-200 flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed tracking-wide";
-  
+  const baseStyle = "px-6 py-3 rounded-xl font-semibold transition-all duration-200 flex items-center justify-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:opacity-40 disabled:cursor-not-allowed tracking-wide";
+
   const variants = {
-    primary: "bg-navy text-white hover:bg-[#1a2f42] focus:ring-navy shadow-md hover:shadow-lg border border-transparent",
-    secondary: "bg-stone-100 text-navy hover:bg-stone-200 focus:ring-stone-300 shadow-sm",
-    outline: "border border-stone-300 text-navy hover:border-navy bg-transparent",
-    ghost: "text-stone-500 hover:bg-stone-100 hover:text-navy"
+    primary: "bg-gradient-to-r from-violet-600 via-indigo-500 to-violet-600 bg-[length:200%_100%] bg-left hover:bg-right text-white shadow-[0_0_24px_rgba(124,58,237,0.35)] hover:shadow-[0_0_36px_rgba(124,58,237,0.5)] border border-white/10",
+    secondary: "bg-white/10 text-white hover:bg-white/15 border border-white/10 shadow-sm",
+    outline: "border border-white/15 text-zinc-200 hover:border-violet-400/60 hover:text-white bg-transparent",
+    ghost: "text-zinc-400 hover:bg-white/5 hover:text-white"
   };
 
   return (
-    <button 
+    <button
       className={`${baseStyle} ${variants[variant]} ${className}`}
       disabled={disabled || isLoading}
       {...props}

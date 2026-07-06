@@ -1,6 +1,13 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { RenderQuality, UploadedImage } from "../types";
 
+// Model lineup (July 2026)
+// Generation: Nano Banana Pro (Gemini 3 Pro Image) — studio-quality renders up to 4K,
+// with "thinking" reasoning for complex multi-image composition.
+// Verification: Gemini 3.5 Flash — fast frontier multimodal model for QA passes.
+const GENERATION_MODEL = "gemini-3-pro-image";
+const VERIFICATION_MODEL = "gemini-3.5-flash";
+
 // Initialize Gemini Client
 const getClient = () => {
   const apiKey = process.env.API_KEY;
@@ -74,82 +81,121 @@ const getImageDimensions = (file: File): Promise<{width: number, height: number}
 
 const getClosestAspectRatio = (width: number, height: number): string => {
   const ratio = width / height;
-  
-  // Supported: "1:1", "3:4", "4:3", "9:16", "16:9"
-  // 16:9 = 1.77
-  // 4:3 = 1.33
-  // 1:1 = 1.0
-  // 3:4 = 0.75
-  // 9:16 = 0.56
 
-  if (ratio >= 1.55) return "16:9";
-  if (ratio >= 1.15) return "4:3";
-  if (ratio >= 0.85) return "1:1";
-  if (ratio >= 0.65) return "3:4";
-  return "9:16";
+  // Full set supported by Gemini 3 Pro Image, widest to tallest.
+  const supported: Array<{ label: string; value: number }> = [
+    { label: "21:9", value: 21 / 9 },
+    { label: "16:9", value: 16 / 9 },
+    { label: "3:2",  value: 3 / 2 },
+    { label: "4:3",  value: 4 / 3 },
+    { label: "5:4",  value: 5 / 4 },
+    { label: "1:1",  value: 1 },
+    { label: "4:5",  value: 4 / 5 },
+    { label: "3:4",  value: 3 / 4 },
+    { label: "2:3",  value: 2 / 3 },
+    { label: "9:16", value: 9 / 16 },
+  ];
+
+  let best = supported[0];
+  let bestDiff = Math.abs(Math.log(ratio / best.value));
+  for (const candidate of supported) {
+    const diff = Math.abs(Math.log(ratio / candidate.value));
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best.label;
 };
 
-// Verification Helper
-const verifyStructuralIntegrity = async (originalFile: File, generatedUrl: string): Promise<{pass: boolean, reason?: string}> => {
+interface VerificationResult {
+  pass: boolean;
+  score: number; // 0-100 overall quality/accuracy score
+  issues: string[];
+}
+
+// Verification Helper — structured QA pass comparing original room vs generated design.
+const verifyGeneration = async (
+  originalFile: File,
+  generatedUrl: string,
+  sourceCount: number
+): Promise<VerificationResult> => {
   try {
       const ai = getClient();
       const originalPart = await fileToGenerativePart(originalFile);
       const generatedPart = await fileToGenerativePart(generatedUrl);
 
       const response = await ai.models.generateContent({
-          model: "gemini-3-flash-preview", // Use Flash for fast verification
+          model: VERIFICATION_MODEL,
           contents: {
               parts: [
                   originalPart,
                   generatedPart,
                   {
-                      text: `You are a structural integrity verifier for real estate visualization.
-                      
+                      text: `You are a strict quality-assurance inspector for real estate virtual staging.
+
                       Compare Image 1 (Original Room) and Image 2 (Generated Design).
-                      
-                      Task: Check if the ARCHITECTURAL STRUCTURE is preserved.
-                      - Walls, windows, doors, and ceiling shape MUST be identical.
-                      - Camera angle and perspective MUST be identical.
-                      - Ignore new furniture, rugs, wall art, and lighting changes.
-                      
-                      Return JSON: { "pass": boolean, "reason": "short explanation" }
-                      
-                      If a window is missing, moved, or warped, pass is false.`
+
+                      Evaluate:
+                      1. STRUCTURE (critical): Walls, windows, doors, ceiling shape, floor plan, and camera angle/perspective in Image 2 must be identical to Image 1. Added furniture, rugs, wall art, and lighting changes are expected and allowed.
+                      ${sourceCount > 0 ? `2. FURNITURE (important): The user supplied ${sourceCount} specific furniture/decor item image(s). The generated design should visibly include them.` : ''}
+                      ${sourceCount > 0 ? '3' : '2'}. REALISM: Lighting, shadows, scale, and perspective of inserted furniture must look photorealistic and physically plausible.
+
+                      Report:
+                      - structurePreserved: false if any window, door, or wall is missing, moved, resized, or warped, or the camera angle changed.
+                      - score: 0-100 overall accuracy and photorealism score (structure violations should score below 50).
+                      - issues: short list of concrete problems found (empty if none).`
                   }
               ]
           },
           config: {
-              responseMimeType: "application/json"
+              responseMimeType: "application/json",
+              responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                      structurePreserved: { type: Type.BOOLEAN },
+                      score: { type: Type.NUMBER },
+                      issues: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["structurePreserved", "score", "issues"],
+              },
           }
       });
-      
+
       const text = response.text;
-      if (!text) return { pass: true }; 
+      if (!text) return { pass: true, score: 100, issues: [] };
       const json = JSON.parse(text);
-      return { pass: json.pass === true, reason: json.reason };
+      const score = typeof json.score === 'number' ? json.score : 0;
+      const issues = Array.isArray(json.issues) ? json.issues.map(String) : [];
+      return {
+          pass: json.structurePreserved === true && score >= 70,
+          score: json.structurePreserved === true ? score : Math.min(score, 49),
+          issues,
+      };
   } catch (e) {
       console.warn("Verification check failed to execute, assuming pass.", e);
-      return { pass: true };
+      return { pass: true, score: 100, issues: [] };
   }
 };
 
 export const generateRoomDesign = async (
   targetImageFile: File,
-  sourceImages: UploadedImage[], 
+  sourceImages: UploadedImage[],
   inspirationImages: UploadedImage[],
   instruction: string = "",
-  onStatusUpdate?: (status: string) => void
+  onStatusUpdate?: (status: string) => void,
+  quality: RenderQuality = "2K"
 ): Promise<string> => {
   const ai = getClient();
 
   if (onStatusUpdate) onStatusUpdate("Analyzing room dimensions...");
 
   // 1. Calculate optimal aspect ratio (Once)
-  let imageConfig: any = { 
+  let imageConfig: any = {
       aspectRatio: "1:1",
-      imageSize: "2K" 
-  }; 
-  
+      imageSize: quality
+  };
+
   try {
     const { width, height } = await getImageDimensions(targetImageFile);
     imageConfig.aspectRatio = getClosestAspectRatio(width, height);
@@ -160,22 +206,25 @@ export const generateRoomDesign = async (
   if (onStatusUpdate) onStatusUpdate("Processing input images...");
 
   const targetPart = await fileToGenerativePart(targetImageFile);
-  
-  const sourceParts = await Promise.all(sourceImages.map(img => 
+
+  const sourceParts = await Promise.all(sourceImages.map(img =>
     fileToGenerativePart(img.file || img.url)
   ));
 
-  const inspirationParts = await Promise.all(inspirationImages.map(img => 
+  const inspirationParts = await Promise.all(inspirationImages.map(img =>
     fileToGenerativePart(img.file || img.url)
   ));
 
   const sourceCount = sourceParts.length;
   const inspirationCount = inspirationParts.length;
-  const model = "gemini-3.1-flash-image-preview";
-  
-  // 2. Generation Loop with Verification
+
+  // 2. Generation Loop with Verification.
+  // Every attempt is QA-scored; the first passing attempt is returned immediately,
+  // otherwise the best-scoring attempt wins once retries are exhausted.
   let attempts = 0;
-  const MAX_RETRIES = 3; // Retry up to 3 times if structure fails
+  const MAX_RETRIES = 3;
+  let bestAttempt: { url: string; score: number } | null = null;
+  let lastIssues: string[] = [];
 
   while (attempts < MAX_RETRIES) {
       attempts++;
@@ -185,40 +234,41 @@ export const generateRoomDesign = async (
          if (attempts > 1) {
              onStatusUpdate(`Refining structure (Attempt ${attempts})...`);
          } else {
-             onStatusUpdate("Generating design...");
+             onStatusUpdate("Rendering design...");
          }
       }
 
       try {
           const isRetry = attempts > 1;
           const systemPrompt = `SYSTEM INSTRUCTION: REAL ESTATE VIRTUAL STAGING.
-              
-              You are an expert interior design AI.
-              
+
+              You are an expert interior designer and architectural photographer AI.
+
               INPUT:
               - Image 1: THE EMPTY ROOM (Target). This is the base layer.
               ${sourceCount > 0 ? `- Images 2 to ${1 + sourceCount}: Specific furniture to insert.` : ''}
               ${inspirationCount > 0 ? `- Inspiration Images: Style reference.` : ''}
-              
+
               USER REQUEST: "${instruction || "Furnish this empty room."}"
-              
-              ${isRetry ? "CRITICAL: The previous attempt altered the room structure. YOU MUST PRESERVE WALLS AND WINDOWS EXACTLY." : ""}
+
+              ${isRetry ? `CRITICAL: A previous attempt failed quality review${lastIssues.length > 0 ? ` for these reasons: ${lastIssues.join('; ')}` : ''}. Fix these problems. PRESERVE WALLS, WINDOWS, DOORS, AND CAMERA ANGLE EXACTLY.` : ''}
 
               CRITICAL RULES:
-              1. PRESERVE THE ROOM: Do not change the walls, windows, doors, or ceiling of Image 1. Only add furniture and decor to the empty spaces.
-              2. REALISM: Shadows and lighting must match Image 1 perfectly.
-              3. CONTENT: 
-                 - If Source Images are provided, YOU MUST USE THEM.
-                 - If Inspiration Images are provided, adopt their style.
+              1. PRESERVE THE ROOM: Do not change the walls, windows, doors, flooring, or ceiling of Image 1. Do not move the camera. Only add furniture and decor to the empty spaces.
+              2. PHOTOREALISM: Render at professional architectural-photography quality. Shadows, reflections, and lighting direction must match Image 1 perfectly. Furniture must be true to real-world scale for the room.
+              3. CONTENT:
+                 - If Source Images are provided, YOU MUST USE THEM, preserving each item's exact shape, color, material, and proportions.
+                 - If Inspiration Images are provided, adopt their style, palette, and mood — do not copy their room structure.
+              4. COHESION: The final composition must look like a single professionally staged photograph, not a collage.
               `;
 
           const response = await ai.models.generateContent({
-            model: model,
+            model: GENERATION_MODEL,
             contents: {
                 parts: [
-                targetPart, 
-                ...sourceParts, 
-                ...inspirationParts, 
+                targetPart,
+                ...sourceParts,
+                ...inspirationParts,
                 { text: systemPrompt }
                 ]
             },
@@ -229,7 +279,7 @@ export const generateRoomDesign = async (
 
           let generatedUrl = "";
           const candidates = response.candidates;
-          
+
           if (candidates && candidates.length > 0) {
               const parts = candidates[0].content.parts;
               for (const part of parts) {
@@ -239,34 +289,38 @@ export const generateRoomDesign = async (
                   }
               }
           }
-          
+
           if (!generatedUrl) {
-              if (attempts === MAX_RETRIES) throw new Error("No image generated.");
+              if (attempts === MAX_RETRIES && !bestAttempt) throw new Error("No image generated.");
               continue;
           }
 
-          // 3. Verification Step
-          // If this is the last attempt, just return it to avoid failing completely.
-          // Otherwise, check structure.
-          if (attempts < MAX_RETRIES) {
-              if (onStatusUpdate) onStatusUpdate("Verifying structural integrity...");
-              const check = await verifyStructuralIntegrity(targetImageFile, generatedUrl);
-              if (check.pass) {
-                  console.log("Verification Passed");
-                  return generatedUrl;
-              } else {
-                  console.warn(`Verification Failed (Attempt ${attempts}): ${check.reason}`);
-                  // Loop continues to retry
-              }
-          } else {
-              console.log("Max retries reached, returning last result.");
+          // 3. Verification Step — QA-score every attempt.
+          if (onStatusUpdate) onStatusUpdate("Verifying accuracy & quality...");
+          const check = await verifyGeneration(targetImageFile, generatedUrl, sourceCount);
+
+          if (!bestAttempt || check.score > bestAttempt.score) {
+              bestAttempt = { url: generatedUrl, score: check.score };
+          }
+
+          if (check.pass) {
+              console.log(`Verification passed (score ${check.score})`);
               return generatedUrl;
           }
 
+          lastIssues = check.issues;
+          console.warn(`Verification failed (Attempt ${attempts}, score ${check.score}): ${check.issues.join('; ')}`);
+
       } catch (error) {
           console.error(`Generation error (Attempt ${attempts}):`, error);
-          if (attempts === MAX_RETRIES) throw error;
+          if (attempts === MAX_RETRIES && !bestAttempt) throw error;
       }
+  }
+
+  // No attempt passed QA — return the highest-scoring one instead of failing.
+  if (bestAttempt) {
+      console.log(`Max retries reached, returning best attempt (score ${bestAttempt.score}).`);
+      return bestAttempt.url;
   }
 
   throw new Error("Failed to generate design.");

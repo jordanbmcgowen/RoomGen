@@ -8,6 +8,12 @@ This contains everything you need to run your app locally.
 
 View your app in AI Studio: https://ai.studio/apps/drive/1q7HM7VaSMkOgmcVOwKmzkLvGi4os34qK
 
+## AI generation pipeline
+
+- **Generation model:** `gemini-3-pro-image` (Nano Banana Pro) — Google's studio-quality image model, rendering at a user-selectable 1K / 2K / 4K resolution with the closest supported aspect ratio auto-matched to the uploaded room photo.
+- **Verification model:** `gemini-3.5-flash` — every render is QA-scored with a structured-output check for structural integrity (walls, windows, doors, camera angle), furniture fidelity, and photorealism.
+- **Retry loop:** failed checks feed the verifier's concrete issues back into the next attempt's prompt (up to 3 attempts); if no attempt passes, the highest-scoring render is returned instead of the last one.
+
 ## Run Locally
 
 **Prerequisites:** Node.js
